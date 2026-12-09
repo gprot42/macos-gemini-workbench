@@ -39,6 +39,7 @@ const DocLink = ({ url, label }: { url: string; label?: string }) => (
 // Model offered for "Redraw with …" on each generated image.
 const IMAGE_REDRAW_MODEL: Record<string, string> = {
   "nano-banana-pro": "nano-banana-2-1",
+  "nano-banana-3": "nano-banana-2-1",
   "nano-banana-2-1": "nano-banana-2",
   "nano-banana-2": "nano-banana-2-lite",
   "nano-banana-2-lite": "nano-banana-2-1",
@@ -75,7 +76,7 @@ function App() {
   const [showProjects, setShowProjects] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [selectedModel, setSelectedModel] = useState("claude-opus-5-5");
-  const [selectedImageModel, setSelectedImageModel] = useState<"nano-banana-pro" | "nano-banana-2-1" | "nano-banana-2" | "nano-banana-2-lite">("nano-banana-pro");
+  const [selectedImageModel, setSelectedImageModel] = useState<"nano-banana-pro" | "nano-banana-3" | "nano-banana-2-1" | "nano-banana-2" | "nano-banana-2-lite">("nano-banana-pro");
   const [selectedEndpoint, setSelectedEndpoint] = useState<EndpointType>("vertex_ai");
   const [use1MContext, setUse1MContext] = useState(false);
   const [useMemory, setUseMemory] = useState(false);
@@ -288,6 +289,16 @@ function App() {
                 }`}
               >
                 Pro
+              </button>
+              <button
+                onClick={() => setSelectedImageModel("nano-banana-3")}
+                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${
+                  selectedImageModel === "nano-banana-3"
+                    ? "bg-orange-500 text-orange-950 shadow-sm ring-1 ring-orange-600/30"
+                    : "theme-text-muted hover:theme-text"
+                }`}
+              >
+                v3
               </button>
               <button
                 onClick={() => setSelectedImageModel("nano-banana-2-1")}
@@ -585,7 +596,7 @@ function AboutPanel({ onClose }: { onClose: () => void }) {
                 <li>• Gemini 3.1 Pro Deep Think - Extended reasoning (AI Studio)</li>
                 <li>• Grok 4.7/4.6/4.5 - xAI models with configurable reasoning</li>
                 <li>• GPT-6.1 Sol, GPT-4o, Llama 4 Maverick, DeepSeek V4 Pro - via OpenRouter</li>
-                <li>• Nano Banana Pro / Nano Banana 2 - Image generation and editing</li>
+                <li>• Nano Banana Pro / 3 / 2.1 / 2 - Image generation and editing</li>
               </ul>
             </div>
 

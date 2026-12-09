@@ -19,7 +19,7 @@ A modern desktop AI assistant for interacting with Large Language Models on
 - **Gemini 4 Carbon, Neon, Hydrogen & Argon**: Latest Gemini generation (AI Studio, OpenRouter, Kilo Code)
 - **Gemini 3.1/3.5/3.6/3.7/3.8**: Pro, Flash, Flash-Lite, and Flash Cyber variants with grounding
 - **Gemini Deep Research**: Multi-step web research agent
-- **Nano Banana Pro / 2.1 / 2 / 2 Lite**: AI image generation and editing (2.1 adds mask-based editing and better subject consistency)
+- **Nano Banana Pro / 3 / 2.1 / 2 / 2 Lite**: AI image generation and editing (2.1 adds mask-based editing and better subject consistency)
 
 ### Capabilities
 - **Dual Endpoints**: Vertex AI, AI Studio, or Custom API
