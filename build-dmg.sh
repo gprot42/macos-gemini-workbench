@@ -170,6 +170,7 @@ if [ "$CREATE_RELEASE" = true ]; then
 - **macOS (${ARCH})**: ${DMG_NAME}.dmg
 
 ### What's New
+- Nano Banana 3 on the Image tab (paid tier only)
 - Gemini 4 Neon and Gemini 4 Hydrogen on AI Studio, OpenRouter, and Kilo Code (with the Extra High thinking level)
 - Gemini 4 Hydrogen is the default when the app switches to AI Studio
 - Claude Opus 5.5, Fable 5.2, Sonnet 5.5, and Haiku 5.5 on Vertex AI, OpenRouter, and Kilo Code
