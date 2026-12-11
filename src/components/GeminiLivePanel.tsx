@@ -48,19 +48,29 @@ interface LiveConversationModel extends LiveModel {
   // Background reasoning: configurable thinkingLevel, and interactionStatus
   // (not turnComplete) signals when the model is actually idle.
   extendedThinking: boolean;
+  // Also offers a fast mode with no background reasoning (thinking level MINIMAL).
+  fastMode?: boolean;
 }
 
 const LIVE_CONVERSATION_MODELS: LiveConversationModel[] = [
   {
+    id: "gemini-4-live",
+    display: "Gemini 4 Live",
+    hint: "Fast voice chat, or background reasoning at Low–High thinking",
+    apiVersion: "v1beta",
+    extendedThinking: true,
+    fastMode: true,
+  },
+  {
     id: "gemini-3.8-live",
-    display: "Gemini 3.8 Live",
+    display: "Gemini 3.8 Live (previous)",
     hint: "Low-latency voice chat",
     apiVersion: "v1beta",
     extendedThinking: false,
   },
   {
     id: "gemini-3.8-live-extended-thinking",
-    display: "Gemini 3.8 Live Extended Thinking",
+    display: "Gemini 3.8 Live Extended Thinking (previous)",
     hint: "Reasons in the background while it talks — for complex, multi-step tasks",
     apiVersion: "v1alpha",
     extendedThinking: true,
@@ -75,16 +85,26 @@ const LIVE_CONVERSATION_MODELS: LiveConversationModel[] = [
 ];
 
 const LIVE_TRANSLATE_MODEL: LiveModel = {
-  id: "gemini-3.5-live-translate-preview",
-  display: "Gemini 3.5 Live Translate",
+  id: "gemini-4-live-translate",
+  display: "Gemini 4 Live Translate",
   apiVersion: "v1beta",
 };
 
 const THINKING_LEVELS: { id: LiveThinkingLevel; label: string }[] = [
+  { id: "minimal", label: "Fast" },
   { id: "low", label: "Low" },
   { id: "medium", label: "Medium" },
   { id: "high", label: "High" },
 ];
+
+// Levels a model accepts: only models with a fast mode take "minimal".
+function thinkingLevelsFor(model: LiveConversationModel) {
+  return THINKING_LEVELS.filter((level) => level.id !== "minimal" || model.fastMode);
+}
+
+function effectiveThinkingLevel(model: LiveConversationModel, level: LiveThinkingLevel): LiveThinkingLevel {
+  return level === "minimal" && !model.fastMode ? "low" : level;
+}
 
 function wsUrl(apiVersion: LiveModel["apiVersion"]): string {
   return `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.${apiVersion}.GenerativeService.BidiGenerateContent`;
@@ -132,9 +152,9 @@ registerProcessor('pcm-stream-processor', PCMStreamProcessor);
 `;
 
 const MODE_OPTIONS: { id: LiveSessionMode; label: string; hint: string }[] = [
-  { id: "conversation", label: "Conversation", hint: "Free-form voice chat (3.8 Live / 3.8 Live Extended Thinking)" },
-  { id: "translate", label: "Translate", hint: "Auto-detect source, translate into target (3.5 Live Translate)" },
-  { id: "bidirectional", label: "Two-way", hint: "Translate to target; echo when input matches target (3.5 Live Translate)" },
+  { id: "conversation", label: "Conversation", hint: "Free-form voice chat (Gemini 4 Live)" },
+  { id: "translate", label: "Translate", hint: "Auto-detect source, translate into target (Gemini 4 Live Translate)" },
+  { id: "bidirectional", label: "Two-way", hint: "Translate to target; echo when input matches target (Gemini 4 Live Translate)" },
 ];
 
 function conversationModelById(id: LiveConversationModelId): LiveConversationModel {
@@ -157,9 +177,11 @@ function buildSetup(
         },
       },
     };
-    // Only Extended Thinking accepts a thinking level; 3.8 Live rejects it.
-    if (conversationModel.extendedThinking) {
-      generationConfig.thinkingConfig = { thinkingLevel: thinkingLevel.toUpperCase() };
+    // Only thinking-capable models accept a level (3.8 Live rejects it); leaving it
+    // out on Gemini 4 Live selects its fast mode.
+    const level = effectiveThinkingLevel(conversationModel, thinkingLevel);
+    if (conversationModel.extendedThinking && level !== "minimal") {
+      generationConfig.thinkingConfig = { thinkingLevel: level.toUpperCase() };
     }
 
     const setup: Record<string, unknown> = {
@@ -198,8 +220,9 @@ function sessionStartMessage(
   targetLanguage: string
 ): string {
   if (mode === "conversation") {
-    return conversationModel.extendedThinking
-      ? `Session started (${conversationModel.display}, ${thinkingLevel} thinking)`
+    const level = effectiveThinkingLevel(conversationModel, thinkingLevel);
+    return conversationModel.extendedThinking && level !== "minimal"
+      ? `Session started (${conversationModel.display}, ${level} thinking)`
       : `Session started (${conversationModel.display})`;
   }
 
@@ -592,13 +615,13 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
                   <div className="flex items-center gap-2 text-sm theme-text">
                     <span className="theme-text-muted w-16">Thinking</span>
                     <div className="flex gap-1">
-                      {THINKING_LEVELS.map((level) => (
+                      {thinkingLevelsFor(conversationModel).map((level) => (
                         <button
                           key={level.id}
                           type="button"
                           onClick={() => setThinkingLevel(level.id)}
                           className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
-                            thinkingLevel === level.id
+                            effectiveThinkingLevel(conversationModel, thinkingLevel) === level.id
                               ? "bg-indigo-600 text-white border-indigo-600"
                               : "theme-surface theme-border theme-text hover:bg-muted"
                           }`}
@@ -676,8 +699,8 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
             <div className="text-center max-w-md">
               <div className="text-xl font-semibold">Gemini Live</div>
               <div className="text-sm mt-2 theme-text-muted leading-relaxed">
-                <strong>Conversation</strong> uses Gemini 3.8 Live for free-form voice chat, or 3.8 Live
-                Extended Thinking for complex, multi-step tasks.
+                <strong>Conversation</strong> uses Gemini 4 Live for free-form voice chat, with optional
+                background thinking for complex, multi-step tasks.
                 <strong> Translate</strong> and <strong>Two-way</strong> use {LIVE_TRANSLATE_MODEL.display}{" "}
                 for real-time speech-to-speech translation across 70+ languages.
               </div>

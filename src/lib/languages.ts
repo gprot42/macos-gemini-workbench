@@ -86,7 +86,7 @@ export const STT_LANGUAGES = [
   { code: "uz-UZ", label: "Uzbek" },
 ] as const;
 
-/** BCP-47 codes supported by gemini-3.5-live-translate-preview */
+/** BCP-47 codes supported by gemini-4-live-translate */
 export const TRANSLATION_LANGUAGES = [
   { id: "af", label: "Afrikaans" },
   { id: "ak", label: "Akan" },
