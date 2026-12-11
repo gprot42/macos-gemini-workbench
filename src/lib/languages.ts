@@ -1,4 +1,4 @@
-/** BCP-47 codes supported by gemini-3.5-transcribe / gemini-3.5-transcribe-live */
+/** BCP-47 codes supported by gemini-transcribe-1 / gemini-transcribe-live-1 */
 export const STT_LANGUAGES = [
   { code: "auto", label: "Auto detect" },
   { code: "en-US", label: "English (US)" },

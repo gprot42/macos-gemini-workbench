@@ -8,7 +8,7 @@ import { STT_LANGUAGES } from "@/lib/languages";
 
 const SUPPORTED_AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "webm", "m4a", "aac", "wma", "opus"];
 const MAX_INLINE_BYTES = 20 * 1024 * 1024;
-const LIVE_STT_MODEL = "gemini-3.5-transcribe-live";
+const LIVE_STT_MODEL = "gemini-transcribe-live-1";
 const LIVE_WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const LIVE_MAX_SECONDS = 10 * 60;
@@ -503,7 +503,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
               <Loader2 className="h-5 w-5 animate-spin" />
               <div>
                 <div className="font-medium">Transcribing {task.filename}...</div>
-                <div className="text-sm opacity-75">Using Gemini 3.5 Transcribe</div>
+                <div className="text-sm opacity-75">Using Gemini Transcribe 1</div>
               </div>
             </div>
           </div>
@@ -525,7 +525,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
                   {liveConnecting ? "Connecting live transcription..." : "Listening…"}
                 </div>
                 <div className="text-sm opacity-75">
-                  gemini-3.5-transcribe-live · {formatDuration(recordingDuration)} / 10:00
+                  gemini-transcribe-live-1 · {formatDuration(recordingDuration)} / 10:00
                 </div>
               </div>
             </div>
@@ -541,7 +541,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
             <div className="text-center max-w-xl">
               <div className="text-2xl font-semibold mb-2">Speech to Text</div>
               <div className="text-lg mb-6">
-                Transcribe audio with Gemini 3.5 Transcribe
+                Transcribe audio with Gemini Transcribe 1
               </div>
               <div className="grid grid-cols-3 gap-4 text-left max-w-2xl mx-auto">
                 <div
@@ -796,7 +796,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
                   Stop Live
                 </button>
                 <span className="text-xs theme-text-muted">
-                  Streaming via gemini-3.5-transcribe-live
+                  Streaming via gemini-transcribe-live-1
                 </span>
               </>
             ) : (
@@ -810,7 +810,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
                   Start Live
                 </button>
                 <span className="text-xs theme-text-muted">
-                  Real-time speech-to-text with Gemini 3.5 Transcribe Live
+                  Real-time speech-to-text with Gemini Transcribe Live 1
                 </span>
               </>
             )}
@@ -848,7 +848,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
                   Start Recording
                 </button>
                 <span className="text-xs theme-text-muted">
-                  Record from mic, then transcribe with Gemini 3.5 Transcribe
+                  Record from mic, then transcribe with Gemini Transcribe 1
                 </span>
               </>
             )}

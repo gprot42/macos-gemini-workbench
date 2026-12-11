@@ -998,7 +998,7 @@ pub async fn speech_to_text(
     }
 
     let payload = json!({
-        "model": "gemini-3.5-transcribe",
+        "model": "gemini-transcribe-1",
         "input": [{
             "type": "audio",
             "data": audio_data,
