@@ -144,6 +144,7 @@ pub async fn generate_image(
     edit_image_mime_type: Option<String>,
     model_id: Option<String>,
     search_mode: Option<String>,
+    image_size: Option<String>,
 ) -> Result<String, String> {
     let client = Client::new();
     let model = model_id.unwrap_or_else(|| "gemini-3-pro-image".to_string());
@@ -172,6 +173,10 @@ pub async fn generate_image(
             "responseModalities": ["TEXT", "IMAGE"]
         }
     });
+
+    if let Some(size) = image_size {
+        payload["generationConfig"]["imageConfig"] = json!({ "imageSize": size });
+    }
 
     match search_mode.as_deref() {
         Some("web") => {

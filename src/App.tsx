@@ -459,6 +459,7 @@ function App() {
             onClearImages={_clearImages}
             imageModelId={MODELS[selectedImageModel]?.aiStudioModelId}
             imageModelName={MODELS[selectedImageModel]?.displayName}
+            imageSizes={MODELS[selectedImageModel]?.imageSizes}
             altModelId={MODELS[IMAGE_REDRAW_MODEL[selectedImageModel]]?.aiStudioModelId}
             altModelName={MODELS[IMAGE_REDRAW_MODEL[selectedImageModel]]?.displayName}
           />

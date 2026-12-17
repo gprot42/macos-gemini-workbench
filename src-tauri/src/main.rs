@@ -213,8 +213,9 @@ async fn generate_image(
     edit_image_mime_type: Option<String>,
     model_id: Option<String>,
     search_mode: Option<String>,
+    image_size: Option<String>,
 ) -> Result<String, String> {
-    api::generate_image(prompt, api_key, edit_image, edit_image_mime_type, model_id, search_mode).await
+    api::generate_image(prompt, api_key, edit_image, edit_image_mime_type, model_id, search_mode, image_size).await
 }
 
 #[tauri::command]

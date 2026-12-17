@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 interface ImageGeneratorProps {
   apiKey: string;
-  onGenerateImage: (options: { prompt: string; apiKey: string; editImage?: string; editImageMimeType?: string; modelId?: string; searchMode?: string }) => Promise<string | undefined>;
+  onGenerateImage: (options: { prompt: string; apiKey: string; editImage?: string; editImageMimeType?: string; modelId?: string; searchMode?: string; imageSize?: string }) => Promise<string | undefined>;
   generatedImages: string[];
   isLoading: boolean;
   error: string | null;
@@ -16,6 +16,7 @@ interface ImageGeneratorProps {
   onClearImages: () => void;
   imageModelId?: string;
   imageModelName?: string;
+  imageSizes?: string[];
   altModelId?: string;
   altModelName?: string;
 }
@@ -31,6 +32,7 @@ export function ImageGenerator({
   onClearImages,
   imageModelId,
   imageModelName,
+  imageSizes,
   altModelId,
   altModelName,
 }: ImageGeneratorProps) {
@@ -45,6 +47,7 @@ export function ImageGenerator({
   const [savedIdx, setSavedIdx] = useState<number | null>(null);
   const [imageFormat, setImageFormat] = useState<"png" | "jpg" | "webp">("png");
   const [searchMode, setSearchMode] = useState<"none" | "web" | "web_images" | "reference">("none");
+  const [imageSize, setImageSize] = useState("1K");
   const [textareaHeight, setTextareaHeight] = useState(100);
   const dragStartY = useRef<number>(0);
   const dragStartHeight = useRef<number>(0);
@@ -90,6 +93,7 @@ export function ImageGenerator({
       editImageMimeType: sourceImage?.mimeType,
       modelId: imageModelId,
       searchMode: searchMode === "none" ? undefined : searchMode,
+      imageSize: imageSizes?.includes(imageSize) ? imageSize : undefined,
     });
     if (result) {
       setImagePrompts(prev => [...prev, usedPrompt]);
@@ -409,6 +413,26 @@ export function ImageGenerator({
             </button>
           ))}
         </div>
+
+        {imageSizes && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-medium theme-text">Size:</span>
+            {imageSizes.map((size) => (
+              <button
+                key={size}
+                onClick={() => setImageSize(size)}
+                className={`px-2 py-1 text-xs rounded-md border transition-colors ${
+                  imageSize === size
+                    ? "bg-indigo-600 text-white border-indigo-600 font-medium"
+                    : "theme-border theme-text theme-hover"
+                }`}
+              >
+                {size}
+              </button>
+            ))}
+            <span className="text-xs theme-text-muted">Larger sizes cost more and take longer</span>
+          </div>
+        )}
 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">

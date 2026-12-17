@@ -26,6 +26,8 @@ export interface ModelConfig {
   defaultThinkingLevel?: string;
   defaultGrounding?: boolean;
   endpointSupport: EndpointType[];
+  /** Output sizes the image model can be asked for; the first is its default. */
+  imageSizes?: string[];
 }
 
 export interface Message {

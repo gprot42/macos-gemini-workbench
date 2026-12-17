@@ -63,6 +63,7 @@ interface GenerateImageOptions {
   editImageMimeType?: string;
   modelId?: string;
   searchMode?: string;
+  imageSize?: string;
 }
 
 interface ChatResponse {
@@ -194,6 +195,7 @@ export function useChat() {
         editImageMimeType: options.editImageMimeType,
         modelId: options.modelId,
         searchMode: options.searchMode,
+        imageSize: options.imageSize,
       });
 
       if (cancelledRef.current) {
