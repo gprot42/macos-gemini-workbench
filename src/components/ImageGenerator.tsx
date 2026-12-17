@@ -4,6 +4,13 @@ import { readFile, writeFile } from "@tauri-apps/plugin-fs";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  FORMAT_MIME,
+  base64ToBytes,
+  bytesToBase64,
+  detectImageMime,
+  type ImageFormat,
+} from "@/lib/imageData";
 
 interface ImageGeneratorProps {
   apiKey: string;
@@ -45,7 +52,7 @@ export function ImageGenerator({
     mimeType: string;
   } | null>(null);
   const [savedIdx, setSavedIdx] = useState<number | null>(null);
-  const [imageFormat, setImageFormat] = useState<"png" | "jpg" | "webp">("png");
+  const [imageFormat, setImageFormat] = useState<ImageFormat>("png");
   const [searchMode, setSearchMode] = useState<"none" | "web" | "web_images" | "reference">("none");
   const [imageSize, setImageSize] = useState("1K");
   const [textareaHeight, setTextareaHeight] = useState(100);
@@ -63,18 +70,11 @@ export function ImageGenerator({
 
       if (selected) {
         const fileData = await readFile(selected);
-        const base64 = btoa(String.fromCharCode(...fileData));
-        const ext = selected.split(".").pop()?.toLowerCase() || "png";
-
-        let mimeType = "image/png";
-        if (["jpg", "jpeg"].includes(ext)) mimeType = "image/jpeg";
-        else if (ext === "gif") mimeType = "image/gif";
-        else if (ext === "webp") mimeType = "image/webp";
-
+        const base64 = bytesToBase64(fileData);
         setSourceImage({
           data: base64,
           name: selected.split("/").pop() || "image",
-          mimeType,
+          mimeType: detectImageMime(base64),
         });
       }
     } catch (e) {
@@ -100,7 +100,7 @@ export function ImageGenerator({
       setSourceImage({
         data: result,
         name: `generated-${generatedImages.length + 1}`,
-        mimeType: "image/png",
+        mimeType: detectImageMime(result),
       });
     }
     setPrompt("");
@@ -121,11 +121,7 @@ export function ImageGenerator({
       if (activeProject) {
         const projectPath = await invoke<string>("get_project_path", { projectName: activeProject });
 
-        // Convert if needed for non-PNG formats
-        let saveData = imageBase64;
-        if (imageFormat !== "png") {
-          saveData = await convertImageFormat(imageBase64, imageFormat);
-        }
+        const saveData = await convertImageFormat(imageBase64, imageFormat);
 
         await invoke("save_image_to_project", {
           projectPath,
@@ -140,25 +136,7 @@ export function ImageGenerator({
         });
 
         if (filePath) {
-          let saveBytes: Uint8Array;
-
-          if (imageFormat === "png") {
-            // Save as PNG directly
-            const binaryString = atob(imageBase64);
-            saveBytes = new Uint8Array(binaryString.length);
-            for (let i = 0; i < binaryString.length; i++) {
-              saveBytes[i] = binaryString.charCodeAt(i);
-            }
-          } else {
-            // Convert to selected format
-            const converted = await convertImageFormat(imageBase64, imageFormat);
-            const binaryString = atob(converted);
-            saveBytes = new Uint8Array(binaryString.length);
-            for (let i = 0; i < binaryString.length; i++) {
-              saveBytes[i] = binaryString.charCodeAt(i);
-            }
-          }
-
+          const saveBytes = base64ToBytes(await convertImageFormat(imageBase64, imageFormat));
           await writeFile(filePath, saveBytes);
           setSavedIdx(index);
           setTimeout(() => setSavedIdx(null), 2000);
@@ -169,15 +147,13 @@ export function ImageGenerator({
     }
   };
 
-  const convertImageFormat = async (base64: string, format: "jpg" | "webp"): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const binaryString = atob(base64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
+  const convertImageFormat = async (base64: string, format: ImageFormat): Promise<string> => {
+    const sourceMime = detectImageMime(base64);
+    const mimeType = FORMAT_MIME[format];
+    if (sourceMime === mimeType) return base64;
 
-      const blob = new Blob([bytes], { type: 'image/png' });
+    return new Promise((resolve, reject) => {
+      const blob = new Blob([base64ToBytes(base64)], { type: sourceMime });
       const img = new Image();
       const url = URL.createObjectURL(blob);
 
@@ -189,7 +165,6 @@ export function ImageGenerator({
         const ctx = canvas.getContext('2d');
         ctx?.drawImage(img, 0, 0);
 
-        const mimeType = format === 'webp' ? 'image/webp' : 'image/jpeg';
         const quality = format === 'webp' ? 0.9 : 0.92;
 
         canvas.toBlob((convertedBlob) => {
@@ -215,7 +190,7 @@ export function ImageGenerator({
     setSourceImage({
       data: imageBase64,
       name: `generated-${index + 1}`,
-      mimeType: "image/png",
+      mimeType: detectImageMime(imageBase64),
     });
   };
 
@@ -262,7 +237,7 @@ export function ImageGenerator({
             return (
               <div key={idx} className={`relative group ${isSource ? "ring-2 ring-indigo-500 rounded-lg" : ""}`}>
                 <img
-                  src={`data:image/png;base64,${img}`}
+                  src={`data:${detectImageMime(img)};base64,${img}`}
                   alt={`Generated ${idx + 1}`}
                   className="w-full rounded-lg shadow-lg cursor-pointer"
                   onClick={() => handleUseAsSource(img, idx)}
@@ -288,7 +263,7 @@ export function ImageGenerator({
                   <div className="flex items-center gap-2">
                     <select
                       value={imageFormat}
-                      onChange={(e) => setImageFormat(e.target.value as "png" | "jpg" | "webp")}
+                      onChange={(e) => setImageFormat(e.target.value as ImageFormat)}
                       className="px-2 py-1 text-xs rounded theme-surface theme-text"
                       title="Image format"
                     >
