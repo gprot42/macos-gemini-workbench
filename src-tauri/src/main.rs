@@ -40,6 +40,14 @@ pub struct AppSettings {
     pub selected_endpoint: Option<String>,
     #[serde(rename = "mcpServers", default, skip_serializing_if = "Option::is_none")]
     pub mcp_servers: Option<Vec<McpServerConfig>>,
+    #[serde(rename = "fontFamily", default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(rename = "activeProject", default, skip_serializing_if = "Option::is_none")]
+    pub active_project: Option<String>,
+    #[serde(rename = "showRawJson", default, skip_serializing_if = "Option::is_none")]
+    pub show_raw_json: Option<bool>,
+    #[serde(rename = "customColors", default, skip_serializing_if = "Option::is_none")]
+    pub custom_colors: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,6 +127,10 @@ impl Default for AppSettings {
             selected_model: None,
             selected_endpoint: None,
             mcp_servers: None,
+            font_family: None,
+            active_project: None,
+            show_raw_json: None,
+            custom_colors: None,
         }
     }
 }
@@ -385,6 +397,11 @@ async fn list_projects() -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn get_project_path(project_name: String) -> Result<String, String> {
     storage::get_project_path(&project_name).await
+}
+
+#[tauri::command]
+async fn save_binary_to_project(project_path: String, subfolder: String, filename: String, content_base64: String) -> Result<String, String> {
+    storage::save_binary_to_project(&project_path, &subfolder, &filename, &content_base64).await
 }
 
 #[tauri::command]
@@ -748,6 +765,7 @@ fn main() {
             list_projects,
             get_project_path,
             save_image_to_project,
+            save_binary_to_project,
             has_service_account,
             get_service_account_project_id,
             get_vertex_token,

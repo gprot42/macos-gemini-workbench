@@ -99,7 +99,12 @@ export function useChat() {
   const cancelledRef = useRef(false);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    } catch (e) {
+      // Over the storage quota: keep the session usable in memory instead of crashing.
+      console.error("Failed to save chat sessions:", e);
+    }
   }, [sessions]);
 
   useEffect(() => {

@@ -115,11 +115,11 @@ export function VeoPanel({ apiKey, projectId, activeProject }: VeoPanelProps) {
       if (activeProject) {
         const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
         const projectPath = await invoke<string>("get_project_path", { projectName: activeProject });
-        await invoke("save_to_project", {
+        await invoke("save_binary_to_project", {
           projectPath,
           subfolder: "outputs",
           filename: `veo-${timestamp}.mp4`,
-          content: video.videoData,
+          contentBase64: video.videoData,
         });
       } else {
         const path = await save({

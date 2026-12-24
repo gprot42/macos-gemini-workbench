@@ -83,7 +83,17 @@ function App() {
   const [useGrounding, setUseGrounding] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState("high");
   const [activeProject, setActiveProject] = useState<string | null>(null);
-  const [customUrl, setCustomUrl] = useState("");
+  const [customUrl, setCustomUrl] = useState(() => localStorage.getItem("custom-endpoint-url") ?? "");
+  const [customModel, setCustomModel] = useState(() => localStorage.getItem("custom-endpoint-model") ?? "");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("custom-endpoint-url", customUrl);
+      localStorage.setItem("custom-endpoint-model", customModel);
+    } catch {
+      // Not worth interrupting the session over; the fields just won't be remembered.
+    }
+  }, [customUrl, customModel]);
 
   useEffect(() => {
     const model = MODELS[selectedModel];
@@ -239,6 +249,16 @@ function App() {
   }
 
   const currentModel = MODELS[selectedModel];
+  // On a custom endpoint the typed model name is what gets sent; its price is unknown.
+  const chatModel =
+    selectedEndpoint === "custom" && currentModel
+      ? {
+          ...currentModel,
+          modelId: customModel.trim(),
+          displayName: customModel.trim() || "Custom model",
+          pricing: { input: 0, output: 0 },
+        }
+      : currentModel;
 
   return (
     <div className="h-screen flex flex-col theme-bg overflow-hidden">
@@ -262,6 +282,7 @@ function App() {
             useGrounding={useGrounding}
             thinkingLevel={thinkingLevel}
             customUrl={customUrl}
+            customModel={customModel}
             customLogin={settings.customLogin || ""}
             customPassword={settings.customPassword || ""}
             onModelChange={handleModelChange}
@@ -271,6 +292,7 @@ function App() {
             onUseGroundingChange={setUseGrounding}
             onThinkingLevelChange={setThinkingLevel}
             onCustomUrlChange={setCustomUrl}
+            onCustomModelChange={setCustomModel}
             onCustomLoginChange={(login) => updateSettings({ customLogin: login })}
             onCustomPasswordChange={(password) => updateSettings({ customPassword: password })}
           />
@@ -426,7 +448,7 @@ function App() {
               messages={messages}
               isLoading={isLoading}
               error={error}
-              model={currentModel}
+              model={chatModel}
               endpoint={selectedEndpoint}
               apiKey={getApiKeyForEndpoint(selectedEndpoint)}
               projectId={settings.projectId}

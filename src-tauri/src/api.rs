@@ -43,6 +43,15 @@ pub async fn send_chat_message(
         custom_url.as_deref(),
     )?;
 
+    // A custom endpoint is an OpenAI-compatible server: it gets that request format
+    // and reply parsing regardless of which built-in model was selected before.
+    let custom = endpoint == "custom";
+    let publisher = if custom { "openrouter".to_string() } else { publisher };
+    let thinking_level = if custom { None } else { thinking_level };
+    if custom && model_id.trim().is_empty() {
+        return Err("Enter the model name your custom endpoint expects.".to_string());
+    }
+
     let payload = build_payload(
         &publisher,
         &prompt,
@@ -1161,6 +1170,41 @@ fn claude_effort(level: &str, model_id: &str) -> &'static str {
     }
 }
 
+/// A non-image attachment as prompt text. Anything that is not UTF-8 text is an
+/// error: dropping it silently makes the model answer as if nothing was attached.
+fn attachment_as_text(file: &AttachedFile, supported: &str) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+    let text = BASE64
+        .decode(&file.data)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .ok_or_else(|| {
+            format!(
+                "Can't attach {} ({}): {}.",
+                file.path,
+                if file.mime_type.is_empty() { "unknown type" } else { file.mime_type.as_str() },
+                supported
+            )
+        })?;
+    Ok(format!("[File: {}]\n{}\n[End of file]", file.path, text))
+}
+
+/// The message inside a provider's `{"error": ...}` body, which can arrive with HTTP 200.
+fn api_error_message(data: &Value) -> Option<String> {
+    let error = data.get("error")?;
+    if error.is_null() {
+        return None;
+    }
+    Some(
+        error
+            .get("message")
+            .and_then(|m| m.as_str())
+            .or_else(|| error.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| error.to_string()),
+    )
+}
+
 fn build_anthropic_payload(
     prompt: &str,
     history: &[Message],
@@ -1202,14 +1246,10 @@ fn build_anthropic_payload(
                 }
             }));
         } else {
-            if let Ok(decoded) = BASE64.decode(&file.data) {
-                if let Ok(text) = String::from_utf8(decoded) {
-                    content.push(json!({
-                        "type": "text",
-                        "text": format!("[File: {}]\n{}\n[End of file]", file.path, text)
-                    }));
-                }
-            }
+            content.push(json!({
+                "type": "text",
+                "text": attachment_as_text(file, "Claude accepts images, PDFs and text files")?
+            }));
         }
     }
 
@@ -1237,10 +1277,10 @@ fn build_anthropic_payload(
             let budget_tokens = match level {
                 "low" => 4096,
                 "medium" => 16384,
-                "high" => 65536,
+                // Must stay below max_tokens (64000, the model's output limit).
+                "high" => 32000,
                 _ => 16384,
             };
-            payload["max_tokens"] = json!(std::cmp::max(64000, budget_tokens + 1));
             payload["thinking"] = json!({
                 "type": "enabled",
                 "budget_tokens": budget_tokens
@@ -1298,14 +1338,21 @@ fn build_google_payload(
                     "data": file.data
                 }
             }));
-        } else {
-            if let Ok(decoded) = BASE64.decode(&file.data) {
-                if let Ok(text) = String::from_utf8(decoded) {
-                    parts.push(json!({
-                        "text": format!("[File: {}]\n{}\n[End of file]", file.path, text)
-                    }));
+        } else if file.mime_type == "application/pdf"
+            || file.mime_type.starts_with("audio/")
+            || file.mime_type.starts_with("video/")
+        {
+            // Gemini reads these natively as inline data.
+            parts.push(json!({
+                "inline_data": {
+                    "mime_type": file.mime_type,
+                    "data": file.data
                 }
-            }
+            }));
+        } else {
+            parts.push(json!({
+                "text": attachment_as_text(file, "Gemini accepts images, PDFs, audio, video and text files")?
+            }));
         }
     }
 
@@ -1381,14 +1428,10 @@ fn build_openai_payload(
                 }
             }));
         } else {
-            if let Ok(decoded) = BASE64.decode(&file.data) {
-                if let Ok(text) = String::from_utf8(decoded) {
-                    content_parts.push(json!({
-                        "type": "text",
-                        "text": format!("[File: {}]\n{}\n[End of file]", file.path, text)
-                    }));
-                }
-            }
+            content_parts.push(json!({
+                "type": "text",
+                "text": attachment_as_text(file, "this provider accepts images and text files; use a Gemini or Claude model for PDFs")?
+            }));
         }
     }
 
@@ -1462,6 +1505,8 @@ fn parse_response(body: &str, publisher: &str, include_thoughts: bool, prompt: &
 fn parse_anthropic_response(body: &str, raw_json: String, input_estimate: u32) -> Result<ChatResponse, String> {
     let mut full_text = String::new();
     let mut refused = false;
+    let mut stop_reason = String::new();
+    let mut stream_error: Option<String> = None;
     let mut input_tokens: u32 = input_estimate;
     let mut output_tokens: u32 = 0;
 
@@ -1473,7 +1518,13 @@ fn parse_anthropic_response(body: &str, raw_json: String, input_estimate: u32) -
             }
 
             if let Ok(data) = serde_json::from_str::<Value>(data_str) {
+                if data.get("type").and_then(|t| t.as_str()) == Some("error") {
+                    stream_error = api_error_message(&data);
+                }
                 if let Some(delta) = data.get("delta") {
+                    if let Some(reason) = delta.get("stop_reason").and_then(|r| r.as_str()) {
+                        stop_reason = reason.to_string();
+                    }
                     if delta.get("stop_reason").and_then(|r| r.as_str()) == Some("refusal") {
                         refused = true;
                     }
@@ -1514,6 +1565,12 @@ fn parse_anthropic_response(body: &str, raw_json: String, input_estimate: u32) -
 
     if full_text.is_empty() {
         if let Ok(data) = serde_json::from_str::<Value>(body) {
+            if stream_error.is_none() {
+                stream_error = api_error_message(&data);
+            }
+            if let Some(reason) = data.get("stop_reason").and_then(|r| r.as_str()) {
+                stop_reason = reason.to_string();
+            }
             if let Some(content) = data.get("content").and_then(|c| c.as_array()) {
                 for block in content {
                     if block.get("type").and_then(|t| t.as_str()) == Some("text") {
@@ -1539,6 +1596,16 @@ fn parse_anthropic_response(body: &str, raw_json: String, input_estimate: u32) -
         return Err("The model declined this request (safety refusal). Try rephrasing, or use a different model.".to_string());
     }
 
+    if full_text.is_empty() {
+        return Err(match (stream_error, stop_reason.as_str()) {
+            (Some(error), _) => format!("The model returned an error: {}", error),
+            (None, "tool_use") => "The model tried to use the memory tool, which this app cannot run. Turn Memory off and try again.".to_string(),
+            (None, "max_tokens") => "The model used its whole output limit on thinking and returned no answer. Lower the thinking level or shorten the prompt.".to_string(),
+            (None, "") => "The model returned an empty response.".to_string(),
+            (None, reason) => format!("The model returned no text (stop reason: {}).", reason),
+        });
+    }
+
     if output_tokens == 0 {
         output_tokens = (full_text.len() / 4) as u32;
     }
@@ -1557,6 +1624,28 @@ fn parse_google_response(body: &str, include_thoughts: bool, raw_json: String, i
     let mut grounding_sources = Vec::new();
     let mut input_tokens: u32 = input_estimate;
     let mut output_tokens: u32 = 0;
+    // Why there may be no text: an error body, a blocked prompt, or a finish reason.
+    let mut failure: Option<String> = None;
+    let mut finish_reason = String::new();
+    let mut note_outcome = |data: &Value| {
+        if let Some(error) = api_error_message(data) {
+            failure = Some(error);
+        } else if let Some(reason) = data
+            .get("promptFeedback")
+            .and_then(|f| f.get("blockReason"))
+            .and_then(|r| r.as_str())
+        {
+            failure = Some(format!("the prompt was blocked ({})", reason));
+        }
+        if let Some(reason) = data
+            .get("candidates")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("finishReason"))
+            .and_then(|r| r.as_str())
+        {
+            finish_reason = reason.to_string();
+        }
+    };
 
     let parse_candidate = |data: &Value| -> (String, String, Vec<(String, String)>, u32, u32) {
         let mut text = String::new();
@@ -1613,6 +1702,7 @@ fn parse_google_response(body: &str, include_thoughts: bool, raw_json: String, i
     if body.trim().starts_with('[') {
         if let Ok(arr) = serde_json::from_str::<Vec<Value>>(body) {
             for item in arr {
+                note_outcome(&item);
                 let (t, th, s, i, o) = parse_candidate(&item);
                 full_text.push_str(&t);
                 thoughts_text.push_str(&th);
@@ -1621,6 +1711,15 @@ fn parse_google_response(body: &str, include_thoughts: bool, raw_json: String, i
                 output_tokens += o;
             }
         }
+    } else if let Ok(data) = serde_json::from_str::<Value>(body) {
+        // A single (possibly pretty-printed) JSON object.
+        note_outcome(&data);
+        let (t, th, s, i, o) = parse_candidate(&data);
+        full_text.push_str(&t);
+        thoughts_text.push_str(&th);
+        grounding_sources.extend(s);
+        if i > 0 { input_tokens = i; }
+        output_tokens += o;
     } else {
         for line in body.lines() {
             let line = line.trim().trim_end_matches(',');
@@ -1628,6 +1727,7 @@ fn parse_google_response(body: &str, include_thoughts: bool, raw_json: String, i
                 continue;
             }
             if let Ok(data) = serde_json::from_str::<Value>(line) {
+                note_outcome(&data);
                 let (t, th, s, i, o) = parse_candidate(&data);
                 full_text.push_str(&t);
                 thoughts_text.push_str(&th);
@@ -1636,6 +1736,15 @@ fn parse_google_response(body: &str, include_thoughts: bool, raw_json: String, i
                 output_tokens += o;
             }
         }
+    }
+
+    if full_text.trim().is_empty() {
+        return Err(match (failure, finish_reason.as_str()) {
+            (Some(reason), _) => format!("Gemini returned no answer: {}.", reason),
+            (None, "MAX_TOKENS") => "Gemini used its whole output limit on thinking and returned no answer. Lower the thinking level or shorten the prompt.".to_string(),
+            (None, "") | (None, "STOP") => "Gemini returned an empty response.".to_string(),
+            (None, reason) => format!("Gemini returned no answer (finish reason: {}).", reason),
+        });
     }
 
     let mut output = String::new();
@@ -1688,12 +1797,31 @@ fn parse_openai_response(body: &str, raw_json: String, input_estimate: u32) -> R
     let mut input_tokens: u32 = input_estimate;
     let mut output_tokens: u32 = 0;
 
+    let mut failure: Option<String> = None;
+    let mut finish_reason = String::new();
+
     if let Ok(data) = serde_json::from_str::<Value>(body) {
+        failure = api_error_message(&data);
         if let Some(choices) = data.get("choices").and_then(|c| c.as_array()) {
             if let Some(choice) = choices.first() {
+                if let Some(reason) = choice.get("finish_reason").and_then(|r| r.as_str()) {
+                    finish_reason = reason.to_string();
+                }
+                if failure.is_none() {
+                    failure = api_error_message(choice);
+                }
                 if let Some(message) = choice.get("message") {
-                    if let Some(content) = message.get("content").and_then(|c| c.as_str()) {
-                        full_text.push_str(content);
+                    match message.get("content") {
+                        Some(Value::String(content)) => full_text.push_str(content),
+                        // Some servers return content as a list of typed parts.
+                        Some(Value::Array(parts)) => {
+                            for part in parts {
+                                if let Some(text) = part.get("text").and_then(|t| t.as_str()) {
+                                    full_text.push_str(text);
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                     if let Some(reasoning) = message.get("reasoning_content").and_then(|r| r.as_str()) {
                         reasoning_text.push_str(reasoning);
@@ -1712,6 +1840,15 @@ fn parse_openai_response(body: &str, raw_json: String, input_estimate: u32) -> R
                 output_tokens = completion_tokens as u32;
             }
         }
+    }
+
+    if full_text.trim().is_empty() {
+        return Err(match (failure, finish_reason.as_str()) {
+            (Some(error), _) => format!("The provider returned an error: {}", error),
+            (None, "length") => "The model used its whole output limit on reasoning and returned no answer. Lower the thinking level or shorten the prompt.".to_string(),
+            (None, "") | (None, "stop") => "The model returned an empty response.".to_string(),
+            (None, reason) => format!("The model returned no answer (finish reason: {}).", reason),
+        });
     }
 
     let mut output = String::new();
@@ -1770,6 +1907,8 @@ SAFETY:
 - If the user asks to delete LOCAL files, REFUSE and explain that local file deletion is not allowed for safety.
 - The write_file tool auto-backs up any existing file before overwriting.
 - Commands like rm, git clean are blocked and will fail.
+- File tools only work inside the working directory; paths outside it are refused.
+- Commands are killed after 5 minutes, so never start dev servers, watchers, or other long-running processes.
 - git rm is blocked UNLESS used with --cached (which keeps local files).
 - Only create NEW files or edit existing files when explicitly asked to modify code.
 - Remote-only operations (gh repo delete, git push --force, git rm --cached) are allowed.
@@ -1830,8 +1969,18 @@ pub async fn coding_agent_chat(
     cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<Value, String> {
     let client = Client::new();
-    let tools = codegen::agent_tools_schema();
+    let plan_mode = agent_mode.as_deref() == Some("plan");
+    // Plan mode gets no shell and no in-place edits, so the schema leaves them out.
+    let tools: Vec<Value> = codegen::agent_tools_schema()
+        .into_iter()
+        .filter(|t| !plan_mode || t["name"].as_str().is_some_and(|n| codegen::PLAN_MODE_TOOLS.contains(&n)))
+        .collect();
     let max_iterations = 15;
+    let user_cancelled = |iteration: usize| {
+        eprintln!("[CodingAgent] Cancelled by user at iteration {}", iteration);
+        let _ = app_handle.emit("coding-agent-complete", json!({"iteration": iteration, "stop_reason": "user_cancelled"}));
+        json!({"text": "Stopped by user", "iterations": iteration, "stop_reason": "user_cancelled"})
+    };
 
     eprintln!("[CodingAgent] Starting — model={}, publisher={}, endpoint={}, working_dir={}", model_id, publisher, endpoint, working_dir);
     let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Starting agent: model={}, endpoint={}, working_dir={}", model_id, endpoint, working_dir)}));
@@ -1876,9 +2025,7 @@ pub async fn coding_agent_chat(
 
     for iteration in 0..max_iterations {
         if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
-            eprintln!("[CodingAgent] Cancelled by user at iteration {}", iteration);
-            let _ = app_handle.emit("coding-agent-complete", json!({"iteration": iteration, "stop_reason": "user_cancelled"}));
-            return Ok(json!({"text": "Stopped by user", "iterations": iteration, "stop_reason": "user_cancelled"}));
+            return Ok(user_cancelled(iteration));
         }
 
         let agent_model_id = if publisher == "anthropic" {
@@ -1901,7 +2048,7 @@ pub async fn coding_agent_chat(
         eprintln!("[CodingAgent] Iteration {} — POST {}", iteration, url);
         let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Iteration {} — calling API: {}", iteration, url), "iteration": iteration}));
 
-        let system_prompt = if agent_mode.as_deref() == Some("plan") {
+        let system_prompt = if plan_mode {
             PLAN_MODE_SYSTEM_PROMPT
         } else {
             CODING_AGENT_SYSTEM_PROMPT
@@ -1964,7 +2111,16 @@ pub async fn coding_agent_chat(
 
         let _ = app_handle.emit("coding-agent-text", json!({"text": format!("Calling {} (iteration {})...", if publisher == "google" { "Gemini" } else { "Claude" }, iteration + 1), "iteration": iteration}));
 
-        let response = request.send().await.map_err(|e| {
+        // Stop must not have to wait out a slow model call.
+        let sent = tokio::select! {
+            sent = request.send() => sent,
+            _ = async {
+                while !cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+            } => return Ok(user_cancelled(iteration)),
+        };
+        let response = sent.map_err(|e| {
             let err = format!("Request failed (timeout or network error): {}", e);
             eprintln!("[CodingAgent] {}", err);
             let _ = app_handle.emit("coding-agent-debug", json!({"msg": err, "iteration": iteration}));
@@ -1982,7 +2138,7 @@ pub async fn coding_agent_chat(
 
         let raw_body = response.text().await.map_err(|e| format!("Failed to read response body: {}", e))?;
         eprintln!("[CodingAgent] Raw response length: {} bytes", raw_body.len());
-        eprintln!("[CodingAgent] Response preview: {}", &raw_body[..raw_body.len().min(500)]);
+        eprintln!("[CodingAgent] Response preview: {}", codegen::truncate_str(&raw_body, 500));
         let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Response: {} bytes", raw_body.len()), "iteration": iteration}));
 
         let body: Value = if publisher == "google" {
@@ -2062,10 +2218,10 @@ pub async fn coding_agent_chat(
                 eprintln!("[CodingAgent] Executing tool={}, id={}, input={}", tool_name, tool_id, input);
                 let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Executing: {} — {}", tool_name, input), "iteration": iteration}));
                 let _ = app_handle.emit("coding-agent-tool-call", json!({"tool": tool_name, "input": input, "tool_use_id": tool_id, "iteration": iteration}));
-                let result = execute_tool(&working_dir, tool_name, &input).await;
+                let result = execute_tool(&working_dir, tool_name, &input, plan_mode, &cancel_flag).await;
                 let (content_val, is_error) = match &result {
                     Ok(val) => {
-                        eprintln!("[CodingAgent] Tool {} OK: {}...", tool_name, &val[..val.len().min(200)]);
+                        eprintln!("[CodingAgent] Tool {} OK: {}...", tool_name, codegen::truncate_str(&val, 200));
                         (val.clone(), false)
                     }
                     Err(e) => {
@@ -2073,7 +2229,7 @@ pub async fn coding_agent_chat(
                         (e.clone(), true)
                     }
                 };
-                let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Tool result: {} — error={} — {}", tool_name, is_error, &content_val[..content_val.len().min(300)]), "iteration": iteration}));
+                let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Tool result: {} — error={} — {}", tool_name, is_error, codegen::truncate_str(&content_val, 300)), "iteration": iteration}));
                 let _ = app_handle.emit("coding-agent-tool-result", json!({"tool": tool_name, "result": content_val, "is_error": is_error, "tool_use_id": tool_id, "iteration": iteration}));
                 tool_results.push(json!({"type": "tool_result", "tool_use_id": tool_id, "content": content_val, "is_error": is_error}));
             }
@@ -2098,7 +2254,7 @@ pub async fn coding_agent_chat(
                             if let Some(fr) = p.get("functionResponse") {
                                 let name = fr.get("name").and_then(|n| n.as_str()).unwrap_or("");
                                 let result = fr.get("response").and_then(|r| r.get("result")).and_then(|r| r.as_str()).unwrap_or("");
-                                let truncated = if result.len() > 500 { &result[..500] } else { result };
+                                let truncated = codegen::truncate_str(result, 500);
                                 json!({"functionResponse": {"name": name, "response": {"result": truncated, "is_error": false}}})
                             } else {
                                 p.clone()
@@ -2115,7 +2271,7 @@ pub async fn coding_agent_chat(
 
             for part in &parts {
                 if let Some(text) = part.get("text").and_then(|t| t.as_str()) {
-                    eprintln!("[CodingAgent]   text part: {}...", &text[..text.len().min(100)]);
+                    eprintln!("[CodingAgent]   text part: {}...", codegen::truncate_str(&text, 100));
                     text_parts.push(text.to_string());
                     let _ = app_handle.emit("coding-agent-text", json!({"text": text, "iteration": iteration}));
                 }
@@ -2147,10 +2303,10 @@ pub async fn coding_agent_chat(
                 let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Executing: {} — {}", fn_name, fn_args), "iteration": iteration}));
                 let _ = app_handle.emit("coding-agent-tool-call", json!({"tool": fn_name, "input": fn_args, "tool_use_id": fn_name, "iteration": iteration}));
 
-                let result = execute_tool(&working_dir, fn_name, &fn_args).await;
+                let result = execute_tool(&working_dir, fn_name, &fn_args, plan_mode, &cancel_flag).await;
                 let (content_val, is_error) = match &result {
                     Ok(val) => {
-                        eprintln!("[CodingAgent] Google tool {} OK: {}...", fn_name, &val[..val.len().min(200)]);
+                        eprintln!("[CodingAgent] Google tool {} OK: {}...", fn_name, codegen::truncate_str(&val, 200));
                         (val.clone(), false)
                     }
                     Err(e) => {
@@ -2178,7 +2334,16 @@ pub async fn coding_agent_chat(
     Ok(json!({"text": "Agent completed (reached iteration limit)", "iterations": max_iterations, "stop_reason": "max_iterations"}))
 }
 
-async fn execute_tool(working_dir: &str, tool_name: &str, input: &Value) -> Result<String, String> {
+async fn execute_tool(
+    working_dir: &str,
+    tool_name: &str,
+    input: &Value,
+    plan_mode: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
+    if plan_mode && !codegen::PLAN_MODE_TOOLS.contains(&tool_name) {
+        return Err(format!("{} is not available in plan mode. Write the plan and config files only.", tool_name));
+    }
     match tool_name {
         "read_file" => {
             let path = input.get("path").and_then(|p| p.as_str()).unwrap_or("");
@@ -2197,7 +2362,7 @@ async fn execute_tool(working_dir: &str, tool_name: &str, input: &Value) -> Resu
         }
         "run_command" => {
             let command = input.get("command").and_then(|c| c.as_str()).unwrap_or("");
-            let result = codegen::exec_run_command(working_dir, command).await?;
+            let result = codegen::exec_run_command(working_dir, command, cancel).await?;
             Ok(json!({"exit_code": result.exit_code, "stdout": result.stdout, "stderr": result.stderr}).to_string())
         }
         "list_directory" => {
@@ -2359,7 +2524,7 @@ pub async fn tts_generate(
                 return Err(format!("{}{}{}", code, if code.is_empty() { "" } else { ": " }, msg));
             }
         }
-        return Err(format!("HTTP {}: {}", status, &body[..body.len().min(500)]));
+        return Err(format!("HTTP {}: {}", status, codegen::truncate_str(&body, 500)));
     }
 
     let data: Value = resp
@@ -2370,3 +2535,76 @@ pub async fn tts_generate(
     Ok(data)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn google(body: &str) -> Result<ChatResponse, String> {
+        parse_google_response(body, true, body.to_string(), 0)
+    }
+    fn openai(body: &str) -> Result<ChatResponse, String> {
+        parse_openai_response(body, body.to_string(), 0)
+    }
+    fn anthropic(body: &str) -> Result<ChatResponse, String> {
+        parse_anthropic_response(body, body.to_string(), 0)
+    }
+
+    #[test]
+    fn google_text_is_returned_from_stream_array_and_single_object() {
+        let chunk = r#"{"candidates":[{"content":{"parts":[{"text":"Hi"}]},"finishReason":"STOP"}]}"#;
+        assert_eq!(google(&format!("[{},{}]", chunk, chunk)).unwrap().content, "HiHi");
+        let pretty = "{\n  \"candidates\": [\n    {\"content\": {\"parts\": [{\"text\": \"Hi\"}]}}\n  ]\n}";
+        assert_eq!(google(pretty).unwrap().content, "Hi");
+    }
+
+    #[test]
+    fn google_empty_replies_become_errors() {
+        let blocked = r#"[{"promptFeedback":{"blockReason":"SAFETY"}}]"#;
+        assert!(google(blocked).unwrap_err().contains("SAFETY"));
+        let cut = r#"[{"candidates":[{"content":{"parts":[{"text":"hm","thought":true}]},"finishReason":"MAX_TOKENS"}]}]"#;
+        assert!(google(cut).unwrap_err().contains("output limit"));
+        let error = r#"{"error":{"code":429,"message":"quota exceeded"}}"#;
+        assert!(google(error).unwrap_err().contains("quota exceeded"));
+    }
+
+    #[test]
+    fn openai_handles_errors_and_part_lists() {
+        assert_eq!(openai(r#"{"choices":[{"message":{"content":"Hi"}}]}"#).unwrap().content, "Hi");
+        let parts = r#"{"choices":[{"message":{"content":[{"type":"text","text":"A"},{"type":"text","text":"B"}]}}]}"#;
+        assert_eq!(openai(parts).unwrap().content, "AB");
+        let error = r#"{"error":{"message":"upstream provider failed","code":502}}"#;
+        assert!(openai(error).unwrap_err().contains("upstream provider failed"));
+        let empty = r#"{"choices":[{"message":{"content":null},"finish_reason":"content_filter"}]}"#;
+        assert!(openai(empty).unwrap_err().contains("content_filter"));
+    }
+
+    #[test]
+    fn anthropic_stream_errors_and_empty_replies_become_errors() {
+        let ok = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n";
+        assert_eq!(anthropic(ok).unwrap().content, "Hi");
+        let overloaded = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n";
+        assert!(anthropic(overloaded).unwrap_err().contains("Overloaded"));
+        let tool = "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n";
+        assert!(anthropic(tool).unwrap_err().contains("Memory"));
+    }
+
+    #[test]
+    fn haiku_thinking_budget_fits_under_max_tokens() {
+        let payload = build_anthropic_payload("hi", &[], false, false, Some("high"), None, "claude-haiku-4-5@20251001:streamRawPredict").unwrap();
+        let budget = payload["thinking"]["budget_tokens"].as_u64().unwrap();
+        let max = payload["max_tokens"].as_u64().unwrap();
+        assert!(budget < max && max <= 64000, "budget {} max {}", budget, max);
+    }
+
+    #[test]
+    fn binary_attachments_are_sent_or_refused_not_dropped() {
+        use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+        let pdf = AttachedFile { path: "a.pdf".into(), data: BASE64.encode([0x25, 0x50, 0x44, 0x46, 0xff, 0xfe]), mime_type: "application/pdf".into() };
+        let g = build_google_payload("q", &[], false, None, false, Some(&pdf), "ai_studio", "gemini-helium").unwrap();
+        assert_eq!(g["contents"].as_array().unwrap().last().unwrap()["parts"][0]["inline_data"]["mime_type"], "application/pdf");
+        assert!(build_openai_payload("q", &[], Some(&pdf), "x-ai/grok", None).unwrap_err().contains("a.pdf"));
+        let txt = AttachedFile { path: "a.txt".into(), data: BASE64.encode("héllo"), mime_type: "text/plain".into() };
+        assert!(build_openai_payload("q", &[], Some(&txt), "x-ai/grok", None).is_ok());
+    }
+}

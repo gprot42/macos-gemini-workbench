@@ -83,9 +83,11 @@ export function ImageGenerator({
   };
 
   const handleGenerate = async () => {
-    if (!prompt.trim()) return;
+    if (isLoading || !apiKey || !prompt.trim()) return;
     const usedPrompt = prompt;
     setLastPrompt(usedPrompt);
+    // Clear now, not after the image arrives: the next prompt may be typed while waiting.
+    setPrompt("");
     const result = await onGenerateImage({
       prompt: usedPrompt,
       apiKey,
@@ -103,7 +105,6 @@ export function ImageGenerator({
         mimeType: detectImageMime(result),
       });
     }
-    setPrompt("");
   };
 
   const handleResend = () => {

@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { homeDir, join } from "@tauri-apps/api/path";
 import { devLog } from "../lib/devLog";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -93,10 +94,17 @@ export function CodingAgentPanel({
   const unlistenRefs = useRef<UnlistenFn[]>([]);
 
   useEffect(() => {
-    if (!workingDir) {
-      const home = "/Users/" + (typeof process !== "undefined" ? "user" : "aicoder");
-      setWorkingDir(activeProject ? `${home}/Projects` : `${home}/Desktop/codegen-output`);
-    }
+    if (workingDir) return;
+    let cancelled = false;
+    homeDir()
+      .then((home) => (activeProject ? join(home, "Projects") : join(home, "Desktop", "codegen-output")))
+      .then((dir) => {
+        if (!cancelled) setWorkingDir((current) => current || dir);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [activeProject, workingDir]);
 
   useEffect(() => {
@@ -190,7 +198,7 @@ export function CodingAgentPanel({
         ? selectedEndpoint
         : model.endpointSupport[0];
 
-      await invoke("coding_agent_chat", {
+      const result = await invoke<{ text?: string }>("coding_agent_chat", {
         messages: newHistory,
         modelId: model.modelId,
         publisher: model.publisher,
@@ -201,6 +209,11 @@ export function CodingAgentPanel({
         agentTimeout: agentTimeout || null,
         agentMode: mode,
       });
+      // Keep the agent's answer so a follow-up prompt has something to refer to.
+      const reply = result?.text?.trim();
+      if (reply) {
+        setConversationHistory([...newHistory, { role: "assistant", content: reply }]);
+      }
     } catch (e) {
       addMessage({ type: "error", content: String(e) });
       setPrompt(userPrompt);

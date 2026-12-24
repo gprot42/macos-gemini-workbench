@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { bytesToBase64 } from "@/lib/imageData";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -284,7 +285,7 @@ export function DeepResearchPanel({
 
       for (const path of paths) {
         const fileData = await readFile(path);
-        const base64 = btoa(String.fromCharCode(...fileData));
+        const base64 = bytesToBase64(fileData);
         const ext = path.split(".").pop()?.toLowerCase() || "";
         const name = path.split("/").pop() || path;
 

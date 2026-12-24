@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, KeyboardEvent } from "react";
+import { bytesToBase64 } from "@/lib/imageData";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -95,6 +96,7 @@ export function ChatPanel({
   const dragStartHeight = useRef<number>(0);
 
   const handleSend = async () => {
+    if (isLoading) return;
     if (!prompt.trim() && !attachedFile) return;
 
     const currentPrompt = prompt;
@@ -104,8 +106,11 @@ export function ChatPanel({
 
     try {
       setLastPrompt(currentPrompt);
+      // Clear now, not after the reply: the next prompt may be typed while waiting.
+      setPrompt("");
+      setAttachedFile(null);
       await onSendMessage(
-        prompt,
+        currentPrompt,
         {
           model,
           endpoint,
@@ -123,8 +128,6 @@ export function ChatPanel({
         fileData
       );
 
-      setPrompt("");
-      setAttachedFile(null);
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     } catch {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -178,7 +181,7 @@ export function ChatPanel({
 
       if (selected) {
         const fileData = await readFile(selected);
-        const base64 = btoa(String.fromCharCode(...fileData));
+        const base64 = bytesToBase64(fileData);
         const ext = selected.split(".").pop()?.toLowerCase() || "";
 
         let mimeType = "application/octet-stream";
@@ -239,8 +242,9 @@ export function ChatPanel({
   };
 
   const calculateCost = (inputTokens: number, outputTokens: number) => {
-    const inputCost = (inputTokens * model.pricing.input) / 1_000_000;
-    const outputCost = (outputTokens * model.pricing.output) / 1_000_000;
+    // models.ts stores prices per 1K tokens.
+    const inputCost = (inputTokens * model.pricing.input) / 1_000;
+    const outputCost = (outputTokens * model.pricing.output) / 1_000;
     return inputCost + outputCost;
   };
 

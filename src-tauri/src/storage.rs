@@ -260,6 +260,23 @@ pub async fn get_project_path(project_name: &str) -> Result<String, String> {
     Ok(project_dir.to_string_lossy().to_string())
 }
 
+/// Like `save_to_project`, for binary files sent from the frontend as base64.
+pub async fn save_binary_to_project(project_path: &str, subfolder: &str, filename: &str, content_base64: &str) -> Result<String, String> {
+    let path = PathBuf::from(project_path).join(subfolder).join(filename);
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
+    }
+
+    let data = BASE64
+        .decode(content_base64)
+        .map_err(|e| format!("Failed to decode file: {}", e))?;
+
+    fs::write(&path, data).map_err(|e| format!("Failed to write file: {}", e))?;
+
+    Ok(path.to_string_lossy().to_string())
+}
+
 pub async fn save_image_to_project(project_path: &str, filename: &str, image_base64: &str) -> Result<String, String> {
     let path = PathBuf::from(project_path).join("images").join(filename);
     

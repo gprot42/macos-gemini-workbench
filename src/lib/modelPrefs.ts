@@ -47,7 +47,8 @@ export function resolveEndpoint(
 ): EndpointType {
   const model = MODELS[modelId];
   const candidate = endpoint as EndpointType;
-  if (model?.endpointSupport.includes(candidate)) {
+  // Custom has no model list of its own; it works with whatever model name is typed.
+  if (candidate === "custom" || model?.endpointSupport.includes(candidate)) {
     return candidate;
   }
   return model?.endpointSupport[0] ?? DEFAULT_ENDPOINT;

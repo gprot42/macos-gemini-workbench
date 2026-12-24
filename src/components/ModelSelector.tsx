@@ -10,6 +10,7 @@ interface ModelSelectorProps {
   useGrounding: boolean;
   thinkingLevel: string;
   customUrl: string;
+  customModel: string;
   customLogin: string;
   customPassword: string;
   onModelChange: (modelId: string) => void;
@@ -19,6 +20,7 @@ interface ModelSelectorProps {
   onUseGroundingChange: (value: boolean) => void;
   onThinkingLevelChange: (level: string) => void;
   onCustomUrlChange: (url: string) => void;
+  onCustomModelChange: (model: string) => void;
   onCustomLoginChange: (login: string) => void;
   onCustomPasswordChange: (password: string) => void;
 }
@@ -43,6 +45,7 @@ export function ModelSelector({
   useGrounding,
   thinkingLevel,
   customUrl,
+  customModel,
   customLogin,
   customPassword,
   onModelChange,
@@ -52,6 +55,7 @@ export function ModelSelector({
   onUseGroundingChange,
   onThinkingLevelChange,
   onCustomUrlChange,
+  onCustomModelChange,
   onCustomLoginChange,
   onCustomPasswordChange,
 }: ModelSelectorProps) {
@@ -114,8 +118,14 @@ export function ModelSelector({
           <Input
             value={customUrl}
             onChange={(e) => onCustomUrlChange(e.target.value)}
-            placeholder="https://api.example.com/v1/chat"
+            placeholder="https://api.example.com/v1/chat/completions"
             className="min-w-[300px]"
+          />
+          <Input
+            value={customModel}
+            onChange={(e) => onCustomModelChange(e.target.value)}
+            placeholder="Model name"
+            className="min-w-[160px]"
           />
           <Input
             value={customLogin}
@@ -133,12 +143,14 @@ export function ModelSelector({
         </>
       )}
 
-      <Select
-        options={modelOptions}
-        value={selectedModel}
-        onChange={(e) => onModelChange(e.target.value)}
-        className="min-w-[180px]"
-      />
+      {selectedEndpoint !== "custom" && (
+        <Select
+          options={modelOptions}
+          value={selectedModel}
+          onChange={(e) => onModelChange(e.target.value)}
+          className="min-w-[180px]"
+        />
+      )}
 
       {model?.supports1MContext && selectedEndpoint !== "custom" && (
         <Checkbox

@@ -79,7 +79,17 @@ export function useResearchSessions() {
         try {
             const saved = localStorage.getItem(`${STORAGE_KEY}-tasks`);
             if (saved) {
-                return JSON.parse(saved);
+                // Nothing survives a restart to finish a task that was still running.
+                return (JSON.parse(saved) as ResearchTask[]).map((t) =>
+                    t.status === "running"
+                        ? {
+                              ...t,
+                              status: "failed" as const,
+                              error: "Interrupted: the app was closed while this research was running.",
+                              completedAt: t.completedAt ?? Date.now(),
+                          }
+                        : t
+                );
             }
         } catch (e) {
             console.error("Failed to load research tasks:", e);
@@ -88,11 +98,26 @@ export function useResearchSessions() {
     });
 
     useEffect(() => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+        } catch (e) {
+            console.error("Failed to save research sessions:", e);
+        }
     }, [sessions]);
 
     useEffect(() => {
-        localStorage.setItem(`${STORAGE_KEY}-tasks`, JSON.stringify(tasks));
+        const key = `${STORAGE_KEY}-tasks`;
+        try {
+            localStorage.setItem(key, JSON.stringify(tasks));
+        } catch {
+            // Chart images are what overflow the storage quota. Keep the report text
+            // across restarts; the images stay available until the app closes.
+            try {
+                localStorage.setItem(key, JSON.stringify(tasks.map(({ images: _images, ...rest }) => rest)));
+            } catch (e) {
+                console.error("Failed to save research tasks:", e);
+            }
+        }
     }, [tasks]);
 
     const createSession = useCallback(() => {

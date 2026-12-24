@@ -391,12 +391,11 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
             }
 
             if (data.serverContent.turnComplete) {
-              if (pendingModelTextRef.current) {
-                setMessages((prev) => [
-                  ...prev,
-                  { role: "model", text: pendingModelTextRef.current.trim() },
-                ]);
-                pendingModelTextRef.current = "";
+              // Read the ref now: React may run the updater after it has been cleared.
+              const modelText = pendingModelTextRef.current.trim();
+              pendingModelTextRef.current = "";
+              if (modelText) {
+                setMessages((prev) => [...prev, { role: "model", text: modelText }]);
               }
             }
           }
