@@ -256,6 +256,15 @@ function App() {
     updateSettings({ activeProject: name || undefined });
   };
 
+  // Hooks must stay above the early return below.
+  // The model can change without going through the model menu (endpoint switch,
+  // startup fallback). Don't carry over a thinking level the new model rejects.
+  useEffect(() => {
+    if (!thinkingLevelsFor(selectedModel).includes(thinkingLevel)) {
+      setThinkingLevel(MODELS[selectedModel]?.defaultThinkingLevel ?? "high");
+    }
+  }, [selectedModel, thinkingLevel]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center theme-bg">
@@ -265,14 +274,6 @@ function App() {
   }
 
   const currentModel = MODELS[selectedModel];
-
-  // The model can change without going through the model menu (endpoint switch,
-  // startup fallback). Don't carry over a thinking level the new model rejects.
-  useEffect(() => {
-    if (!thinkingLevelsFor(selectedModel).includes(thinkingLevel)) {
-      setThinkingLevel(MODELS[selectedModel]?.defaultThinkingLevel ?? "high");
-    }
-  }, [selectedModel, thinkingLevel]);
   // On a custom endpoint the typed model name is what gets sent; its price is unknown.
   const chatModel =
     selectedEndpoint === "custom" && currentModel
