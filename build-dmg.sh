@@ -170,12 +170,14 @@ if [ "$CREATE_RELEASE" = true ]; then
 - **macOS (${ARCH})**: ${DMG_NAME}.dmg
 
 ### What's New
-- Gemini Helium (successor to Gemini 4 Hydrogen) on AI Studio, now the default when the app switches to AI Studio
-- Gemini Live 1 as the default Live conversation model, with Fast / Low / Medium / High thinking; Gemini 4 Live Translate for translation
-- Speech to Text now uses Gemini Transcribe 1 and Gemini Transcribe Live 1
-- Nano Banana 3 on the Image tab (paid tier only) with a 1K / 2K / 4K / 8K size picker
-- Image tab: saves and edits use the image's real type (JPEG or PNG), and large images load reliably
-- Earlier: Gemini 4 Neon, Hydrogen, Carbon; Claude Opus 5.5, Fable 5.2, Sonnet 5.5, Haiku 5.5; Grok 4.7
+- Chat: cost display corrected (it was 1000x too low); blocked, failed or cut-off replies now show an error instead of a blank answer
+- Chat: PDFs, audio and video attachments reach Gemini models; large attachments load reliably; typing while a reply loads is kept
+- Custom endpoint stays selected and has a Model name box (OpenAI-compatible servers)
+- Coding agent: Stop interrupts running commands, commands time out after 5 minutes, plan mode cannot run commands, file tools stay inside the working folder, follow-up prompts remember the previous answer
+- Font, custom colours and active project persist across restarts; Veo videos saved to a project play correctly
+- Live tab no longer drops the model transcript; Deep Research no longer blanks the window when storage is full
+- Claude Haiku 4.5 works again
+- From 0.0.24: Gemini Helium, Gemini Live 1, Gemini Transcribe 1, Nano Banana 3 with a size picker
 
 ### Installation
 1. Download the DMG file for your architecture
