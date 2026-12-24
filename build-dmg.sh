@@ -170,14 +170,8 @@ if [ "$CREATE_RELEASE" = true ]; then
 - **macOS (${ARCH})**: ${DMG_NAME}.dmg
 
 ### What's New
-- Chat: a stopped reply no longer shows up later; thinking level resets when you switch to a model that does not accept it; image-only models are out of the chat model list; Cmd+W asks before closing a prompt with messages
-- Image tab: its own loading and error state; each image keeps its own prompt
-- Settings: unsaved keys survive other setting changes; the AI Studio key can be removed; the Google sign-in check no longer freezes the window
-- Live and Speech to Text: reconnecting quickly works; microphone and playback errors are shown; the last live caption is kept on Stop; recordings use the current language and mode
-- Deep Research and Veo survive brief network failures and report real errors; Knowledge Base no longer mixes up file lists between stores
-- Coding agent: the tool spinner stops when a result arrives; blocked responses are not retried unchanged
-- Saved file and project names cannot write outside their folder; replacing the Vertex key takes effect at once; all provider requests have timeouts
-- From 0.0.25: chat cost fix, attachments for Gemini, custom endpoint model name, coding agent safety fixes
+- Chat: the session cost total prices each reply with the model that produced it, so switching models no longer reprices earlier replies
+- From 0.0.26: fixes across Chat, Image, Settings, Live, Speech to Text, Deep Research, Veo, Knowledge Base and the coding agent
 
 ### Installation
 1. Download the DMG file for your architecture
