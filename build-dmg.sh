@@ -170,13 +170,12 @@ if [ "$CREATE_RELEASE" = true ]; then
 - **macOS (${ARCH})**: ${DMG_NAME}.dmg
 
 ### What's New
-- Nano Banana 3 on the Image tab (paid tier only)
-- Gemini 4 Neon and Gemini 4 Hydrogen on AI Studio, OpenRouter, and Kilo Code (with the Extra High thinking level)
-- Gemini 4 Hydrogen is the default when the app switches to AI Studio
-- Claude Opus 5.5, Fable 5.2, Sonnet 5.5, and Haiku 5.5 on Vertex AI, OpenRouter, and Kilo Code
-- Gemini 4 Carbon, Gemini 4 Argon, and Gemini 3.8 Flash; Grok 4.7
-- Gemini 3.8 Live and Live Extended Thinking, Gemini 3.8 Flash TTS / Flash-Lite TTS, Nano Banana 2.1
-- Deep Research: formatted Markdown reports, Download .md, and Save PDF straight to a file
+- Gemini Helium (successor to Gemini 4 Hydrogen) on AI Studio, now the default when the app switches to AI Studio
+- Gemini Live 1 as the default Live conversation model, with Fast / Low / Medium / High thinking; Gemini 4 Live Translate for translation
+- Speech to Text now uses Gemini Transcribe 1 and Gemini Transcribe Live 1
+- Nano Banana 3 on the Image tab (paid tier only) with a 1K / 2K / 4K / 8K size picker
+- Image tab: saves and edits use the image's real type (JPEG or PNG), and large images load reliably
+- Earlier: Gemini 4 Neon, Hydrogen, Carbon; Claude Opus 5.5, Fable 5.2, Sonnet 5.5, Haiku 5.5; Grok 4.7
 
 ### Installation
 1. Download the DMG file for your architecture
