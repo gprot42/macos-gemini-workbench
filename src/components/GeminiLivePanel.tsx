@@ -54,8 +54,16 @@ interface LiveConversationModel extends LiveModel {
 
 const LIVE_CONVERSATION_MODELS: LiveConversationModel[] = [
   {
+    id: "gemini-live-1",
+    display: "Gemini Live 1",
+    hint: "Fast voice chat, or background reasoning at Low–High thinking",
+    apiVersion: "v1beta",
+    extendedThinking: true,
+    fastMode: true,
+  },
+  {
     id: "gemini-4-live",
-    display: "Gemini 4 Live",
+    display: "Gemini 4 Live (previous)",
     hint: "Fast voice chat, or background reasoning at Low–High thinking",
     apiVersion: "v1beta",
     extendedThinking: true,
@@ -152,7 +160,7 @@ registerProcessor('pcm-stream-processor', PCMStreamProcessor);
 `;
 
 const MODE_OPTIONS: { id: LiveSessionMode; label: string; hint: string }[] = [
-  { id: "conversation", label: "Conversation", hint: "Free-form voice chat (Gemini 4 Live)" },
+  { id: "conversation", label: "Conversation", hint: "Free-form voice chat (Gemini Live 1)" },
   { id: "translate", label: "Translate", hint: "Auto-detect source, translate into target (Gemini 4 Live Translate)" },
   { id: "bidirectional", label: "Two-way", hint: "Translate to target; echo when input matches target (Gemini 4 Live Translate)" },
 ];
@@ -178,7 +186,7 @@ function buildSetup(
       },
     };
     // Only thinking-capable models accept a level (3.8 Live rejects it); leaving it
-    // out on Gemini 4 Live selects its fast mode.
+    // out on Gemini Live 1 / 4 Live selects their fast mode.
     const level = effectiveThinkingLevel(conversationModel, thinkingLevel);
     if (conversationModel.extendedThinking && level !== "minimal") {
       generationConfig.thinkingConfig = { thinkingLevel: level.toUpperCase() };
@@ -699,7 +707,7 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
             <div className="text-center max-w-md">
               <div className="text-xl font-semibold">Gemini Live</div>
               <div className="text-sm mt-2 theme-text-muted leading-relaxed">
-                <strong>Conversation</strong> uses Gemini 4 Live for free-form voice chat, with optional
+                <strong>Conversation</strong> uses Gemini Live 1 for free-form voice chat, with optional
                 background thinking for complex, multi-step tasks.
                 <strong> Translate</strong> and <strong>Two-way</strong> use {LIVE_TRANSLATE_MODEL.display}{" "}
                 for real-time speech-to-speech translation across 70+ languages.

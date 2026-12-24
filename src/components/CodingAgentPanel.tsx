@@ -53,6 +53,7 @@ const CODING_CAPABLE_IDS = new Set([
   "claude-sonnet-4-6",
   "gemini-4-carbon",
   "gemini-4-neon",
+  "gemini-helium",
   "gemini-4-hydrogen",
   "gemini-4-argon",
   "gemini-3-8-flash",

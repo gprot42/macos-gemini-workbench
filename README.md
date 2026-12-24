@@ -16,7 +16,7 @@ A modern desktop AI assistant for interacting with Large Language Models on
 ### AI Models
 - **Claude Opus 5.5, Fable 5.2, Sonnet 5.5 & Haiku 5.5**: Latest Anthropic models via Vertex AI (4.8 Opus, 4.6 Sonnet, and 4.5 Haiku still available)
 - **Grok 4.7**: xAI frontier model with 500k context and configurable reasoning (via xAI, OpenRouter, Kilo Code)
-- **Gemini 4 Carbon, Neon, Hydrogen & Argon**: Latest Gemini generation (AI Studio, OpenRouter, Kilo Code)
+- **Gemini Helium, Gemini 4 Carbon, Neon, Hydrogen & Argon**: Latest Gemini generation (AI Studio, OpenRouter, Kilo Code)
 - **Gemini 3.1/3.5/3.6/3.7/3.8**: Pro, Flash, Flash-Lite, and Flash Cyber variants with grounding
 - **Gemini Deep Research**: Multi-step web research agent
 - **Nano Banana Pro / 3 / 2.1 / 2 / 2 Lite**: AI image generation and editing (2.1 adds mask-based editing and better subject consistency)
@@ -28,7 +28,7 @@ A modern desktop AI assistant for interacting with Large Language Models on
 - **Deep Thinking**: Extended reasoning for complex problems
 - **Grounding**: Web search for up-to-date information
 - **File Attachments**: Text, images, and PDFs
-- **Gemini Live**: Real-time voice conversation with Gemini 4 Live (fast mode, or configurable background thinking for complex multi-step tasks), plus speech-to-speech translation via Gemini 4 Live Translate
+- **Gemini Live**: Real-time voice conversation with Gemini Live 1 (fast mode, or configurable background thinking for complex multi-step tasks), plus speech-to-speech translation via Gemini 4 Live Translate
 - **Text to Speech**: Gemini 3.8 Flash TTS (most expressive, 130 languages) and Gemini 3.8 Flash-Lite TTS (fast, 101 languages) with per-turn style direction, inline vocal events like `<laugh>`, and multi-speaker dialogue
 - **Knowledge Base (RAG)**: Gemini File Search stores plus a Gemini Embedding 2 similarity tester. For fully on-device embeddings, Google's open-weight [EmbeddingGemma 2](https://developers.googleblog.com/google-ai-edge-with-embeddinggemma-2/) (740M, multimodal) is the local alternative — it runs via LiteRT, MediaPipe, ONNX, GGUF or MLX and isn't served by the Gemini API, so the app doesn't call it
 - **Speech to Text**: Gemini Transcribe 1 for recorded audio and Gemini Transcribe Live 1 for real-time captions (up to 93 languages, smart cleanup, speaker labels)

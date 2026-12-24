@@ -1324,6 +1324,7 @@ fn build_google_payload(
     let supports_thinking = model_id.contains("thinking") || 
                             model_id.contains("gemini-3") || 
                             model_id.contains("gemini-4") || 
+                            model_id.contains("gemini-helium") || 
                             model_id.contains("gemini-2.0-flash-thinking");
     
     if let Some(level) = thinking_level {
