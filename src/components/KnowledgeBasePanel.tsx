@@ -62,15 +62,22 @@ export function KnowledgeBasePanel({ apiKey }: KnowledgeBasePanelProps) {
     loadStores();
   }, [loadStores]);
 
+  // Which store's file list is wanted; a slower reply for another store is ignored,
+  // otherwise Purge could delete the wrong store's files.
+  const filesStoreRef = useRef<string | null>(null);
+
   const loadFiles = useCallback(async (store: Store) => {
     if (!apiKey) return;
+    filesStoreRef.current = store.name;
     try {
       const result = await invoke<Record<string, unknown>>("rag_list_files", {
         apiKey,
         storeName: store.name,
       });
+      if (filesStoreRef.current !== store.name) return;
       setFiles((result.fileSearchStoreFiles as StoreFile[]) || []);
     } catch {
+      if (filesStoreRef.current !== store.name) return;
       setFiles([]);
     }
   }, [apiKey]);
@@ -157,12 +164,14 @@ export function KnowledgeBasePanel({ apiKey }: KnowledgeBasePanelProps) {
 
   const toggleStore = async (store: Store) => {
     if (expandedStore === store.name) {
+      filesStoreRef.current = null;
       setExpandedStore(null);
       setSelectedStore(null);
       setFiles([]);
     } else {
       setExpandedStore(store.name);
       setSelectedStore(store);
+      setFiles([]);
       await loadFiles(store);
     }
   };

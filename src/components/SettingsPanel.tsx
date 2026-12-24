@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-shell";
 import { Sun, Moon, Palette } from "lucide-react";
@@ -49,8 +49,9 @@ export function SettingsPanel({
   onSaveApiKey,
   onClose,
 }: SettingsPanelProps) {
-  const [apiKey, setApiKey] = useState(settings.apiKey);
-  const [aiStudioKey, setAiStudioKey] = useState(settings.aiStudioKey || "");
+  // Show the key actually in use (older installs saved it as the generic key), so
+  // clearing the field and saving really removes it.
+  const [aiStudioKey, setAiStudioKey] = useState(settings.aiStudioKey || settings.apiKey || "");
   const [openrouterKey, setOpenrouterKey] = useState(settings.openrouterKey || "");
   const [xaiKey, setXaiKey] = useState(settings.xaiKey || "");
   const [kilocodeKey, setKilocodeKey] = useState(settings.kilocodeKey || "");
@@ -65,16 +66,10 @@ export function SettingsPanel({
   const [gcloudAuth, setGcloudAuth] = useState<{ authenticated: boolean; account?: string; error?: string } | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  useEffect(() => {
-    setApiKey(settings.apiKey);
-    setAiStudioKey(settings.aiStudioKey || "");
-    setOpenrouterKey(settings.openrouterKey || "");
-    setXaiKey(settings.xaiKey || "");
-    setKilocodeKey(settings.kilocodeKey || "");
-    setCustomLogin(settings.customLogin || "");
-    setCustomPassword(settings.customPassword || "");
-    setProjectId(settings.projectId);
-  }, [settings]);
+  const authPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => () => {
+    if (authPollRef.current) clearInterval(authPollRef.current);
+  }, []);
 
   useEffect(() => {
     invoke<boolean>("has_service_account").then(setHasServiceAccount);
@@ -101,6 +96,7 @@ export function SettingsPanel({
       await invoke("open_gcloud_auth");
       let attempts = 0;
       const maxAttempts = 60;
+      if (authPollRef.current) clearInterval(authPollRef.current);
       const pollInterval = setInterval(async () => {
         attempts++;
         try {
@@ -116,6 +112,7 @@ export function SettingsPanel({
           }
         }
       }, 3000);
+      authPollRef.current = pollInterval;
     } catch (e) {
       setSetupResult({ success: false, message: String(e) });
       setAuthLoading(false);
@@ -123,7 +120,7 @@ export function SettingsPanel({
   };
 
   const handleSave = () => {
-    onSaveApiKey(aiStudioKey || apiKey);
+    onSaveApiKey(aiStudioKey);
     onUpdateSettings({ 
       projectId,
       aiStudioKey,

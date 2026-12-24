@@ -475,6 +475,9 @@ export function GeminiTTSPanel({ apiKey }: GeminiTTSPanelProps) {
             <audio
               ref={audioRef}
               src={audioUrl}
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onEmptied={() => setIsPlaying(false)}
               onEnded={() => setIsPlaying(false)}
               controls
               className="w-full"

@@ -170,12 +170,37 @@ pub async fn save_api_key(api_key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A single folder name supplied by the frontend (project, subfolder). Anything that
+/// could point outside its parent folder is refused.
+fn safe_dir_name<'a>(name: &'a str, what: &str) -> Result<&'a str, String> {
+    let name = name.trim();
+    let mut components = std::path::Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(_)), None) if !name.contains(['/', '\\', '\0']) => Ok(name),
+        _ => Err(format!("Invalid {}: \"{}\". Use a plain name without slashes or \"..\".", what, name)),
+    }
+}
+
+/// A file name supplied by the frontend, with path separators neutralised so it
+/// cannot leave the folder it is saved into.
+fn safe_file_name(name: &str) -> Result<String, String> {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':' | '\0') { '_' } else { c })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        return Err(format!("Invalid file name: \"{}\"", name));
+    }
+    Ok(cleaned)
+}
+
 pub async fn save_image(image_base64: &str, filename: &str) -> Result<(), String> {
     let downloads = dirs::download_dir()
         .or_else(dirs::document_dir)
         .ok_or("Could not find downloads directory")?;
 
-    let path = downloads.join(filename);
+    let path = downloads.join(safe_file_name(filename)?);
     let data = BASE64
         .decode(image_base64)
         .map_err(|e| format!("Failed to decode image: {}", e))?;
@@ -190,7 +215,7 @@ pub async fn save_output(content: &str, filename: &str) -> Result<String, String
         .or_else(dirs::document_dir)
         .ok_or("Could not find downloads directory")?;
 
-    let path = downloads.join(filename);
+    let path = downloads.join(safe_file_name(filename)?);
     fs::write(&path, content).map_err(|e| format!("Failed to write file: {}", e))?;
 
     Ok(path.to_string_lossy().to_string())
@@ -201,7 +226,7 @@ pub async fn create_project(project_name: &str) -> Result<String, String> {
     let projects_dir = home.join("Gemini Workbench Projects");
     fs::create_dir_all(&projects_dir).map_err(|e| format!("Failed to create projects dir: {}", e))?;
 
-    let project_dir = projects_dir.join(project_name);
+    let project_dir = projects_dir.join(safe_dir_name(project_name, "project name")?);
     fs::create_dir_all(&project_dir).map_err(|e| format!("Failed to create project dir: {}", e))?;
 
     let subdirs = ["prompts", "outputs", "images", "files"];
@@ -214,7 +239,9 @@ pub async fn create_project(project_name: &str) -> Result<String, String> {
 }
 
 pub async fn save_to_project(project_path: &str, subfolder: &str, filename: &str, content: &str) -> Result<String, String> {
-    let path = PathBuf::from(project_path).join(subfolder).join(filename);
+    let path = PathBuf::from(project_path)
+        .join(safe_dir_name(subfolder, "folder")?)
+        .join(safe_file_name(filename)?);
     
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
@@ -251,7 +278,9 @@ pub async fn list_projects() -> Result<Vec<String>, String> {
 
 pub async fn get_project_path(project_name: &str) -> Result<String, String> {
     let home = dirs::home_dir().ok_or("Could not find home directory")?;
-    let project_dir = home.join("Gemini Workbench Projects").join(project_name);
+    let project_dir = home
+        .join("Gemini Workbench Projects")
+        .join(safe_dir_name(project_name, "project name")?);
 
     if !project_dir.exists() {
         return Err("Project not found".to_string());
@@ -262,7 +291,9 @@ pub async fn get_project_path(project_name: &str) -> Result<String, String> {
 
 /// Like `save_to_project`, for binary files sent from the frontend as base64.
 pub async fn save_binary_to_project(project_path: &str, subfolder: &str, filename: &str, content_base64: &str) -> Result<String, String> {
-    let path = PathBuf::from(project_path).join(subfolder).join(filename);
+    let path = PathBuf::from(project_path)
+        .join(safe_dir_name(subfolder, "folder")?)
+        .join(safe_file_name(filename)?);
 
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
@@ -278,7 +309,7 @@ pub async fn save_binary_to_project(project_path: &str, subfolder: &str, filenam
 }
 
 pub async fn save_image_to_project(project_path: &str, filename: &str, image_base64: &str) -> Result<String, String> {
-    let path = PathBuf::from(project_path).join("images").join(filename);
+    let path = PathBuf::from(project_path).join("images").join(safe_file_name(filename)?);
     
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
@@ -291,4 +322,22 @@ pub async fn save_image_to_project(project_path: &str, filename: &str, image_bas
     fs::write(&path, data).map_err(|e| format!("Failed to write image: {}", e))?;
 
     Ok(path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_from_the_frontend_cannot_escape_their_folder() {
+        assert_eq!(safe_dir_name(" My Project ", "project name").unwrap(), "My Project");
+        for bad in ["", ".", "..", "../x", "a/b", "/tmp/x", "a\\b"] {
+            assert!(safe_dir_name(bad, "project name").is_err(), "should refuse {:?}", bad);
+        }
+        assert_eq!(safe_file_name("report.md").unwrap(), "report.md");
+        assert_eq!(safe_file_name("../../etc/passwd").unwrap(), ".._.._etc_passwd");
+        assert_eq!(safe_file_name("/abs/path.txt").unwrap(), "_abs_path.txt");
+        assert!(safe_file_name("..").is_err());
+        assert!(safe_file_name("  ").is_err());
+    }
 }

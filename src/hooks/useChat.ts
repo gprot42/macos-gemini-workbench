@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Message, EndpointType, ModelConfig, ChatSession, TokenUsage } from "../types";
 
@@ -92,11 +92,19 @@ export function useChat() {
   );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [generatedImages, setGeneratedImages] = useState<string[]>([]);
+  // Each image is kept with the prompt that made it, so deleting one cannot shift the other.
+  const [generated, setGenerated] = useState<{ image: string; prompt: string }[]>([]);
+  const generatedImages = useMemo(() => generated.map((g) => g.image), [generated]);
+  const imagePrompts = useMemo(() => generated.map((g) => g.prompt), [generated]);
+  const [isImageLoading, setIsImageLoading] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
   const [lastTokenUsage, setLastTokenUsage] = useState<TokenUsage | null>(null);
   const [lastRawJson, setLastRawJson] = useState<string | null>(null);
   const [totalTokens, setTotalTokens] = useState<{ input: number; output: number }>({ input: 0, output: 0 });
-  const cancelledRef = useRef(false);
+  // Only the newest request of each kind may update state: a stopped or superseded
+  // one must not append its reply or clear the spinner of the request that replaced it.
+  const chatRequestRef = useRef(0);
+  const imageRequestRef = useRef(0);
 
   useEffect(() => {
     try {
@@ -121,7 +129,7 @@ export function useChat() {
     options: ChatOptions,
     attachedFile?: { path: string; data: string; mimeType: string }
   ) => {
-    cancelledRef.current = false;
+    const requestId = ++chatRequestRef.current;
     setIsLoading(true);
     setError(null);
 
@@ -154,8 +162,8 @@ export function useChat() {
         attachedFile,
       });
 
-      // If cancelled, don't update with the response
-      if (cancelledRef.current) {
+      // Stopped or superseded: don't update with the response
+      if (requestId !== chatRequestRef.current) {
         return;
       }
 
@@ -177,20 +185,21 @@ export function useChat() {
       return response.content;
     } catch (e) {
       console.error("sendMessage ERROR:", e);
-      if (!cancelledRef.current) {
+      if (requestId === chatRequestRef.current) {
         const errorMsg = e instanceof Error ? e.message : String(e);
-        console.error("Setting error:", errorMsg);
         setError(errorMsg);
       }
     } finally {
-      setIsLoading(false);
+      if (requestId === chatRequestRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [messages, activeSessionId]);
 
   const generateImage = useCallback(async (options: GenerateImageOptions) => {
-    cancelledRef.current = false;
-    setIsLoading(true);
-    setError(null);
+    const requestId = ++imageRequestRef.current;
+    setIsImageLoading(true);
+    setImageError(null);
 
     try {
       const imageBase64 = await invoke<string>("generate_image", {
@@ -203,19 +212,21 @@ export function useChat() {
         imageSize: options.imageSize,
       });
 
-      if (cancelledRef.current) {
+      if (requestId !== imageRequestRef.current) {
         return;
       }
 
-      setGeneratedImages(prev => [...prev, imageBase64]);
+      setGenerated(prev => [...prev, { image: imageBase64, prompt: options.prompt }]);
       return imageBase64;
     } catch (e) {
-      if (!cancelledRef.current) {
+      if (requestId === imageRequestRef.current) {
         const errorMsg = e instanceof Error ? e.message : String(e);
-        setError(errorMsg);
+        setImageError(errorMsg);
       }
     } finally {
-      setIsLoading(false);
+      if (requestId === imageRequestRef.current) {
+        setIsImageLoading(false);
+      }
     }
   }, []);
 
@@ -241,7 +252,8 @@ export function useChat() {
   }, [activeSessionId]);
 
   const clearImages = useCallback(() => {
-    setGeneratedImages([]);
+    setGenerated([]);
+    setImageError(null);
   }, []);
 
   const createSession = useCallback(() => {
@@ -275,13 +287,13 @@ export function useChat() {
   }, []);
 
   const stopGeneration = useCallback(() => {
-    cancelledRef.current = true;
+    chatRequestRef.current++;
     setIsLoading(false);
     setError("Generation stopped by user");
   }, []);
 
   const deleteImage = useCallback((index: number) => {
-    setGeneratedImages(prev => prev.filter((_, i) => i !== index));
+    setGenerated(prev => prev.filter((_, i) => i !== index));
   }, []);
 
   return {
@@ -292,6 +304,9 @@ export function useChat() {
     isLoading,
     error,
     generatedImages,
+    imagePrompts,
+    isImageLoading,
+    imageError,
     lastTokenUsage,
     lastRawJson,
     totalTokens,

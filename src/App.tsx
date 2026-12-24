@@ -19,8 +19,9 @@ import { KnowledgeBasePanel } from "./components/KnowledgeBasePanel";
 import { useSettings, useChat } from "./hooks";
 import { useResearchSessions } from "./hooks/useResearchSessions";
 import { MODELS } from "./models";
-import { resolveAiStudioModelId, resolveEndpoint, resolveModelId } from "./lib/modelPrefs";
+import { isChatModel, resolveAiStudioModelId, resolveEndpoint, resolveModelId, thinkingLevelsFor } from "./lib/modelPrefs";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { EndpointType, ChatSession } from "./types";
 import { ExternalLink } from "lucide-react";
 
@@ -55,6 +56,9 @@ function App() {
     isLoading,
     error,
     generatedImages,
+    imagePrompts,
+    isImageLoading,
+    imageError,
     lastTokenUsage,
     lastRawJson,
     totalTokens,
@@ -170,15 +174,27 @@ function App() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key === "w") {
         e.preventDefault();
-        if (sessions.length > 1) {
+        // Only close a prompt tab while looking at it, and never silently drop a conversation.
+        if (activeTab !== "chat" || sessions.length <= 1) return;
+        const session = sessions.find((s) => s.id === activeSessionId);
+        if (!session?.messages.length) {
           deleteSession(activeSessionId);
+          return;
         }
+        ask(`Close "${session.name}" and delete its ${session.messages.length} message(s)?`, {
+          title: "Close prompt",
+          kind: "warning",
+        })
+          .then((confirmed) => {
+            if (confirmed) deleteSession(activeSessionId);
+          })
+          .catch(() => {});
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [createSession, deleteSession, activeSessionId, sessions.length]);
+  }, [createSession, deleteSession, activeSessionId, sessions, activeTab]);
 
   const getApiKeyForEndpoint = (endpoint: EndpointType): string => {
     switch (endpoint) {
@@ -222,7 +238,7 @@ function App() {
     const model = MODELS[selectedModel];
     if (model && !model.endpointSupport.includes(endpoint)) {
       const firstAvailable = Object.values(MODELS).find((m) =>
-        m.endpointSupport.includes(endpoint)
+        m.endpointSupport.includes(endpoint) && isChatModel(m)
       );
       if (firstAvailable) {
         setSelectedModel(firstAvailable.id);
@@ -249,6 +265,14 @@ function App() {
   }
 
   const currentModel = MODELS[selectedModel];
+
+  // The model can change without going through the model menu (endpoint switch,
+  // startup fallback). Don't carry over a thinking level the new model rejects.
+  useEffect(() => {
+    if (!thinkingLevelsFor(selectedModel).includes(thinkingLevel)) {
+      setThinkingLevel(MODELS[selectedModel]?.defaultThinkingLevel ?? "high");
+    }
+  }, [selectedModel, thinkingLevel]);
   // On a custom endpoint the typed model name is what gets sent; its price is unknown.
   const chatModel =
     selectedEndpoint === "custom" && currentModel
@@ -455,7 +479,7 @@ function App() {
               use1MContext={use1MContext}
               useMemory={useMemory}
               useGrounding={useGrounding}
-              thinkingLevel={thinkingLevel}
+              thinkingLevel={currentModel?.supportsDeepThinking ? thinkingLevel : "none"}
               includeThoughts={true}
               activeProject={activeProject}
               lastTokenUsage={lastTokenUsage}
@@ -474,8 +498,9 @@ function App() {
             apiKey={settings.aiStudioKey || settings.apiKey}
             onGenerateImage={generateImage}
             generatedImages={generatedImages}
-            isLoading={isLoading}
-            error={error}
+            imagePrompts={imagePrompts}
+            isLoading={isImageLoading}
+            error={imageError}
             activeProject={activeProject}
             onDeleteImage={deleteImage}
             onClearImages={_clearImages}

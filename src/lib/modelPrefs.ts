@@ -41,6 +41,23 @@ export function resolveAiStudioModelId(modelId: string): string {
   return AI_STUDIO_FALLBACK_MODEL_ID;
 }
 
+/** Models that can be used in the chat tab (not image-only or Deep Research entries). */
+export function isChatModel(model: { id: string; supportsImageGeneration?: boolean }): boolean {
+  return !model.supportsImageGeneration && model.id !== "gemini-deep-research";
+}
+
+/** Thinking levels the model accepts, in menu order. */
+export function thinkingLevelsFor(modelId: string): string[] {
+  // Gemini 3.7 Flash and Gemini 4 only accept low/medium/high thinking levels.
+  const noMinimal = ["gemini-3-7-flash", "gemini-3.7-flash", "gemini-4-"].some((m) => modelId.includes(m));
+  const xhigh = [
+    "grok-4-6", "grok-4.6", "grok-4-7", "grok-4.7",
+    "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2",
+    "gemini-4-neon", "gemini-4-hydrogen", "gemini-helium",
+  ].some((m) => modelId.includes(m));
+  return ["none", ...(noMinimal ? [] : ["minimal"]), "low", "medium", "high", ...(xhigh ? ["xhigh"] : [])];
+}
+
 export function resolveEndpoint(
   endpoint: string | undefined,
   modelId: string

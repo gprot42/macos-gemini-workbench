@@ -28,6 +28,8 @@ pub struct ServiceAccountKey {
 /// Cached access token with expiration
 #[derive(Debug, Clone)]
 struct CachedToken {
+    /// Which service-account key the token was issued for.
+    key_id: String,
     token: String,
     expires_at: u64, // Unix timestamp
 }
@@ -76,8 +78,23 @@ pub fn load_service_account_key() -> Result<ServiceAccountKey, String> {
     Ok(key)
 }
 
+fn key_identity(key: &ServiceAccountKey) -> String {
+    format!("{}:{}", key.client_email, key.private_key_id)
+}
+
+/// Forget the cached token, e.g. after the key file was replaced.
+pub fn clear_token_cache() {
+    if let Ok(mut cache) = TOKEN_CACHE.write() {
+        *cache = None;
+    }
+}
+
 /// Get a valid access token, refreshing if necessary
 pub async fn get_access_token() -> Result<String, String> {
+    // Read the key first: a token cached for a different key must not be reused.
+    let key = load_service_account_key()?;
+    let key_id = key_identity(&key);
+
     // Check cache first
     {
         let cache = TOKEN_CACHE.read().map_err(|e| e.to_string())?;
@@ -87,14 +104,13 @@ pub async fn get_access_token() -> Result<String, String> {
                 .unwrap()
                 .as_secs();
             
-            if cached.expires_at > now + TOKEN_EXPIRY_BUFFER {
+            if cached.key_id == key_id && cached.expires_at > now + TOKEN_EXPIRY_BUFFER {
                 return Ok(cached.token.clone());
             }
         }
     }
     
     // Need to refresh token
-    let key = load_service_account_key()?;
     let token = exchange_for_access_token(&key).await?;
     
     Ok(token)
@@ -184,6 +200,7 @@ async fn exchange_for_access_token(key: &ServiceAccountKey) -> Result<String, St
     {
         let mut cache = TOKEN_CACHE.write().map_err(|e| e.to_string())?;
         *cache = Some(CachedToken {
+            key_id: key_identity(key),
             token: token_response.access_token.clone(),
             expires_at: now + token_response.expires_in,
         });

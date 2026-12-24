@@ -231,7 +231,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
 
         const base64 = await blobToBase64(blob);
         const baseMime = mimeType.split(";")[0];
-        transcribeAudio(base64, baseMime, `Recording (${formatDuration(dur)})`);
+        transcribeAudioRef.current(base64, baseMime, `Recording (${formatDuration(dur)})`);
       };
 
       recorder.start(500);
@@ -259,6 +259,15 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
     setRecording(false);
   }, []);
 
+  // A recording must be transcribed with the settings in effect when it stops,
+  // not the ones captured when it started.
+  const transcribeAudioRef = useRef(transcribeAudio);
+  transcribeAudioRef.current = transcribeAudio;
+
+  // Latest interim caption, readable from the stop handler.
+  const liveInterimRef = useRef("");
+  liveInterimRef.current = liveInterim;
+
   const appendLiveFinal = useCallback((text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -285,6 +294,11 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
 
   const stopLiveSession = useCallback(() => {
     liveStoppingRef.current = true;
+    // The socket closes before the server can finalise what is on screen; keep it.
+    if (liveInterimRef.current.trim()) {
+      appendLiveFinal(liveInterimRef.current);
+      liveInterimRef.current = "";
+    }
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -305,7 +319,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
     setLiveInterim("");
     durationRef.current = 0;
     setRecordingDuration(0);
-  }, []);
+  }, [appendLiveFinal]);
 
   const startMicCapture = useCallback(async () => {
     const stream = await getUserMediaCompat({
@@ -420,6 +434,7 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
       if (event.data instanceof Blob) {
         event.data.text().then(parseMessage);
       } else {
@@ -427,12 +442,16 @@ export function SpeechToTextPanel({ apiKey, projectId, activeProject }: SpeechTo
       }
     };
 
+    // A socket that was already replaced or stopped must not tear down the current session.
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setError("Live transcription connection failed.");
       stopLiveSession();
     };
 
     ws.onclose = (event) => {
+      if (wsRef.current !== ws) return;
+      wsRef.current = null;
       if (!liveStoppingRef.current && event.code !== 1000 && event.reason) {
         setError(`Live session closed: ${event.reason}`);
       }

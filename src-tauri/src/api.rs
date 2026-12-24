@@ -13,6 +13,16 @@ const OPENROUTER_ENDPOINT: &str = "https://openrouter.ai/api/v1";
 const XAI_ENDPOINT: &str = "https://api.x.ai/v1";
 const KILOCODE_ENDPOINT: &str = "https://api.kilocode.ai/v1";
 
+/// HTTP client for provider calls. Without these limits a stalled connection hangs a
+/// request forever; long thinking replies still fit well inside the overall limit.
+fn http_client() -> Client {
+    Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(30 * 60))
+        .build()
+        .unwrap_or_else(|_| Client::new())
+}
+
 pub async fn send_chat_message(
     prompt: String,
     history: Vec<Message>,
@@ -32,7 +42,7 @@ pub async fn send_chat_message(
     custom_password: Option<String>,
     attached_file: Option<AttachedFile>,
 ) -> Result<ChatResponse, String> {
-    let client = Client::new();
+    let client = http_client();
 
     let url = build_url(
         &endpoint,
@@ -155,7 +165,7 @@ pub async fn generate_image(
     search_mode: Option<String>,
     image_size: Option<String>,
 ) -> Result<String, String> {
-    let client = Client::new();
+    let client = http_client();
     let model = model_id.unwrap_or_else(|| "gemini-3-pro-image".to_string());
     let url = format!(
         "{}/v1beta/models/{}:generateContent",
@@ -436,7 +446,7 @@ fn extract_interaction_text(body: &Value) -> Option<String> {
 /// Deep Research using the Interactions API
 /// This uses the background execution pattern with polling
 pub async fn deep_research(options: DeepResearchOptions) -> Result<DeepResearchResponse, String> {
-    let client = Client::new();
+    let client = http_client();
     let agent_id = options
         .agent
         .as_deref()
@@ -498,27 +508,58 @@ pub async fn deep_research(options: DeepResearchOptions) -> Result<DeepResearchR
     let poll_url = format!("{}/v1beta/interactions/{}", AI_STUDIO_ENDPOINT, interaction_id);
     let max_attempts = (timeout_minutes * 6) as usize; // 10s intervals = 6 per minute
     
+    // Research runs for up to an hour on Google's side; one dropped poll or a 5xx
+    // must not throw the run away. Give up only after several failures in a row.
+    const MAX_POLL_FAILURES: u32 = 6;
+    let mut poll_failures = 0u32;
+
     for attempt in 0..max_attempts {
         tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
-        
-        let poll_response = client
-            .get(&poll_url)
-            .header("x-goog-api-key", &options.api_key)
-            .header("Api-Revision", INTERACTIONS_API_REVISION)
-            .send()
-            .await
-            .map_err(|e| format!("Poll request failed: {}", e))?;
-        
-        if !poll_response.status().is_success() {
-            let status = poll_response.status();
-            let body = poll_response.text().await.unwrap_or_default();
-            return Err(format!("Poll failed {}: {}", status, body));
+
+        let polled: Result<Value, String> = async {
+            let response = client
+                .get(&poll_url)
+                .header("x-goog-api-key", &options.api_key)
+                .header("Api-Revision", INTERACTIONS_API_REVISION)
+                .timeout(std::time::Duration::from_secs(60))
+                .send()
+                .await
+                .map_err(|e| format!("Poll request failed: {}", e.without_url()))?;
+            let status = response.status();
+            if !status.is_success() {
+                let body = response.text().await.unwrap_or_default();
+                let message = format!("Poll failed {}: {}", status, body);
+                // Client errors (bad key, unknown interaction) will not fix themselves.
+                return Err(if status.is_client_error() && status.as_u16() != 429 {
+                    format!("fatal:{}", message)
+                } else {
+                    message
+                });
+            }
+            response
+                .json()
+                .await
+                .map_err(|e| format!("Failed to parse poll response: {}", e))
         }
-        
-        let poll_body: Value = poll_response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse poll response: {}", e))?;
+        .await;
+
+        let poll_body = match polled {
+            Ok(body) => {
+                poll_failures = 0;
+                body
+            }
+            Err(e) => {
+                poll_failures += 1;
+                if let Some(fatal) = e.strip_prefix("fatal:") {
+                    return Err(format!("{} (interaction {})", fatal, interaction_id));
+                }
+                if poll_failures >= MAX_POLL_FAILURES {
+                    return Err(format!("{} (interaction {}, after {} failed checks)", e, interaction_id, poll_failures));
+                }
+                eprintln!("Research poll failed (attempt {}, {} in a row): {}", attempt, poll_failures, e);
+                continue;
+            }
+        };
         
         let status = poll_body
             .get("status")
@@ -540,11 +581,12 @@ pub async fn deep_research(options: DeepResearchOptions) -> Result<DeepResearchR
                 });
             }
             "failed" => {
-                let error = poll_body
-                    .get("error")
-                    .and_then(|e| e.as_str())
-                    .unwrap_or("Unknown error");
+                let error = api_error_message(&poll_body).unwrap_or_else(|| "Unknown error".to_string());
                 return Err(format!("Research failed: {}", error));
+            }
+            "cancelled" | "canceled" | "incomplete" | "expired" => {
+                let detail = api_error_message(&poll_body).map(|e| format!(": {}", e)).unwrap_or_default();
+                return Err(format!("Research ended without a result (status: {}){}", status, detail));
             }
             "running" | "pending" | "in_progress" | "requires_action" => {
                 continue;
@@ -566,7 +608,7 @@ pub async fn layout_parse(
     api_key: String,
     system_prompt: String,
 ) -> Result<String, String> {
-    let client = Client::new();
+    let client = http_client();
 
     let model = "gemini-3.5-flash";
     let url = format!(
@@ -647,7 +689,7 @@ pub async fn layout_parse(
 // --- File Search RAG ---
 
 pub async fn rag_create_store(api_key: String, display_name: String) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/fileSearchStores?key={}", AI_STUDIO_ENDPOINT, api_key);
     let resp = client
         .post(&url)
@@ -663,7 +705,7 @@ pub async fn rag_create_store(api_key: String, display_name: String) -> Result<V
 }
 
 pub async fn rag_list_stores(api_key: String) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/fileSearchStores?key={}", AI_STUDIO_ENDPOINT, api_key);
     let resp = client.get(&url).send().await.map_err(|e| format!("Request failed: {}", e))?;
     if !resp.status().is_success() {
@@ -674,7 +716,7 @@ pub async fn rag_list_stores(api_key: String) -> Result<Value, String> {
 }
 
 pub async fn rag_delete_store(api_key: String, store_name: String) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/{}?key={}&force=true", AI_STUDIO_ENDPOINT, store_name, api_key);
     let resp = client.delete(&url).send().await.map_err(|e| format!("Request failed: {}", e))?;
     if !resp.status().is_success() {
@@ -685,7 +727,7 @@ pub async fn rag_delete_store(api_key: String, store_name: String) -> Result<Val
 }
 
 pub async fn rag_upload_file(api_key: String, store_name: String, file_data: String, mime_type: String, display_name: String) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
 
     let upload_url = format!("{}/upload/v1beta/files?key={}", AI_STUDIO_ENDPOINT, api_key);
     let decoded = BASE64.decode(&file_data).map_err(|e| format!("Base64 decode error: {}", e))?;
@@ -720,7 +762,7 @@ pub async fn rag_upload_file(api_key: String, store_name: String, file_data: Str
 }
 
 pub async fn rag_list_files(api_key: String, store_name: String) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/{}/files?key={}", AI_STUDIO_ENDPOINT, store_name, api_key);
     let resp = client.get(&url).send().await.map_err(|e| format!("Request failed: {}", e))?;
     if !resp.status().is_success() {
@@ -731,7 +773,7 @@ pub async fn rag_list_files(api_key: String, store_name: String) -> Result<Value
 }
 
 pub async fn rag_delete_file(api_key: String, file_name: String) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/{}?key={}", AI_STUDIO_ENDPOINT, file_name, api_key);
     let resp = client.delete(&url).send().await.map_err(|e| format!("Request failed: {}", e))?;
     if !resp.status().is_success() {
@@ -742,7 +784,7 @@ pub async fn rag_delete_file(api_key: String, file_name: String) -> Result<Value
 }
 
 pub async fn rag_query(api_key: String, store_names: Vec<String>, query: String, model: String) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let model_id = if model.is_empty() { "gemini-3.5-flash" } else { &model };
     let url = format!("{}/v1beta/models/{}:generateContent?key={}", AI_STUDIO_ENDPOINT, model_id, api_key);
 
@@ -769,10 +811,23 @@ pub async fn rag_query(api_key: String, store_names: Vec<String>, query: String,
     }
     let body: Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
 
-    let text = body["candidates"][0]["content"]["parts"][0]["text"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
+    let text: String = body["candidates"][0]["content"]["parts"]
+        .as_array()
+        .map(|parts| {
+            parts
+                .iter()
+                .filter(|p| !p.get("thought").and_then(|t| t.as_bool()).unwrap_or(false))
+                .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if text.trim().is_empty() {
+        let reason = body["promptFeedback"]["blockReason"]
+            .as_str()
+            .or_else(|| body["candidates"][0]["finishReason"].as_str())
+            .unwrap_or("no text returned");
+        return Err(format!("The knowledge base query returned no answer ({}).", reason));
+    }
 
     let grounding = body["candidates"][0]
         .get("groundingMetadata")
@@ -783,7 +838,7 @@ pub async fn rag_query(api_key: String, store_names: Vec<String>, query: String,
 }
 
 pub async fn rag_embed_content(api_key: String, text: String, task_type: Option<String>) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/models/gemini-embedding-2:embedContent?key={}", AI_STUDIO_ENDPOINT, api_key);
     let mut payload = json!({
         "content": { "parts": [{ "text": text }] }
@@ -807,7 +862,7 @@ pub async fn rag_embed_content(api_key: String, text: String, task_type: Option<
 }
 
 pub async fn rag_embed_batch(api_key: String, texts: Vec<String>, task_type: Option<String>) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/models/gemini-embedding-2:batchEmbedContents?key={}", AI_STUDIO_ENDPOINT, api_key);
     let requests: Vec<Value> = texts.iter().map(|t| {
         let mut req = json!({
@@ -967,7 +1022,7 @@ pub async fn speech_to_text(
     timestamps: Option<bool>,
     custom_vocabulary: Option<Vec<String>>,
 ) -> Result<String, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!("{}/v1beta/interactions", AI_STUDIO_ENDPOINT);
 
     let mode_name = mode
@@ -1968,7 +2023,7 @@ pub async fn coding_agent_chat(
     app_handle: AppHandle,
     cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let plan_mode = agent_mode.as_deref() == Some("plan");
     // Plan mode gets no shell and no in-place edits, so the schema leaves them out.
     let tools: Vec<Value> = codegen::agent_tools_schema()
@@ -2248,6 +2303,21 @@ pub async fn coding_agent_chat(
                 eprintln!("[CodingAgent] Blocked by {} filter, retrying with simplified prompt", finish_reason);
                 let _ = app_handle.emit("coding-agent-text", json!({"text": format!("(Response blocked by {} filter — retrying...)", finish_reason), "iteration": iteration}));
                 let last_idx = conversation.len() - 1;
+                // Retrying only helps if there is tool output to shorten; an identical
+                // request would be blocked again on every remaining iteration.
+                let has_tool_output = conversation[last_idx]
+                    .get("parts")
+                    .and_then(|p| p.as_array())
+                    .is_some_and(|parts| parts.iter().any(|p| {
+                        p.get("functionResponse")
+                            .and_then(|fr| fr.get("response"))
+                            .and_then(|r| r.get("result"))
+                            .and_then(|r| r.as_str())
+                            .is_some_and(|result| result.len() > 500)
+                    }));
+                if !has_tool_output {
+                    return Err(format!("Gemini blocked the response ({} filter). Try rephrasing the request.", finish_reason));
+                }
                 if let Some(last_msg) = conversation.get_mut(last_idx) {
                     if let Some(parts_arr) = last_msg.get("parts").and_then(|p| p.as_array()) {
                         let simplified: Vec<Value> = parts_arr.iter().map(|p| {
@@ -2295,13 +2365,15 @@ pub async fn coding_agent_chat(
 
             // Execute function calls and build responses
             let mut response_parts: Vec<Value> = Vec::new();
-            for fc in &function_calls {
+            for (call_index, fc) in function_calls.iter().enumerate() {
                 let fn_name = fc.get("name").and_then(|n| n.as_str()).unwrap_or("");
                 let fn_args = fc.get("args").cloned().unwrap_or(json!({}));
+                // Gemini gives calls no id; the name alone collides when a tool is called twice.
+                let call_id = format!("{}-{}-{}", fn_name, iteration, call_index);
 
                 eprintln!("[CodingAgent] Google executing tool={}, args={}", fn_name, fn_args);
                 let _ = app_handle.emit("coding-agent-debug", json!({"msg": format!("Executing: {} — {}", fn_name, fn_args), "iteration": iteration}));
-                let _ = app_handle.emit("coding-agent-tool-call", json!({"tool": fn_name, "input": fn_args, "tool_use_id": fn_name, "iteration": iteration}));
+                let _ = app_handle.emit("coding-agent-tool-call", json!({"tool": fn_name, "input": fn_args, "tool_use_id": call_id, "iteration": iteration}));
 
                 let result = execute_tool(&working_dir, fn_name, &fn_args, plan_mode, &cancel_flag).await;
                 let (content_val, is_error) = match &result {
@@ -2314,7 +2386,7 @@ pub async fn coding_agent_chat(
                         (e.clone(), true)
                     }
                 };
-                let _ = app_handle.emit("coding-agent-tool-result", json!({"tool": fn_name, "result": content_val, "is_error": is_error, "tool_use_id": fn_name, "iteration": iteration}));
+                let _ = app_handle.emit("coding-agent-tool-result", json!({"tool": fn_name, "result": content_val, "is_error": is_error, "tool_use_id": call_id, "iteration": iteration}));
 
                 response_parts.push(json!({
                     "functionResponse": {
@@ -2382,7 +2454,7 @@ pub async fn veo_generate_video(
     model: Option<String>,
     duration_seconds: Option<u32>,
 ) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let ratio = aspect_ratio.unwrap_or_else(|| "16:9".to_string());
     let model_id = model.unwrap_or_else(|| "veo-3.1-generate-preview".to_string());
     let duration = duration_seconds.unwrap_or(8);
@@ -2432,14 +2504,31 @@ pub async fn veo_generate_video(
         AI_STUDIO_ENDPOINT, op_name, api_key
     );
 
+    let mut poll_failures = 0u32;
     for _ in 0..120 {
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
 
-        let poll_resp = client
-            .get(&poll_url)
-            .send()
-            .await
-            .map_err(|e| format!("Poll failed: {}", e))?;
+        // Tolerate a few dropped polls; stop on an error the API reports.
+        let poll_resp = match client.get(&poll_url).send().await {
+            Ok(resp) => resp,
+            Err(e) => {
+                poll_failures += 1;
+                if poll_failures >= 6 {
+                    return Err(format!("Poll failed: {}", e.without_url()));
+                }
+                continue;
+            }
+        };
+        let poll_status = poll_resp.status();
+        if !poll_status.is_success() {
+            let body = poll_resp.text().await.unwrap_or_default();
+            poll_failures += 1;
+            if (poll_status.is_client_error() && poll_status.as_u16() != 429) || poll_failures >= 6 {
+                return Err(format!("Video generation check failed {}: {}", poll_status, body));
+            }
+            continue;
+        }
+        poll_failures = 0;
 
         let poll_body: Value = poll_resp
             .json()
@@ -2465,6 +2554,12 @@ pub async fn veo_generate_video(
                                         .send()
                                         .await
                                         .map_err(|e| format!("Download failed: {}", e))?;
+                                    // Otherwise an error page would be saved as the video.
+                                    if !video_resp.status().is_success() {
+                                        let status = video_resp.status();
+                                        let body = video_resp.text().await.unwrap_or_default();
+                                        return Err(format!("Video download failed {}: {}", status, codegen::truncate_str(&body, 500)));
+                                    }
                                     let video_bytes = video_resp
                                         .bytes()
                                         .await
@@ -2493,7 +2588,7 @@ pub async fn tts_generate(
     parts: Value,
     speech_config: Value,
 ) -> Result<Value, String> {
-    let client = Client::new();
+    let client = http_client();
     let url = format!(
         "{}/v1beta/models/{}:generateContent?key={}",
         AI_STUDIO_ENDPOINT, model, api_key

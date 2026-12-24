@@ -270,10 +270,11 @@ export function LayoutParserPanel({ apiKey, activeProject }: LayoutParserPanelPr
     }
   };
 
-  const handleSave = async (content: string, id: string, filename: string) => {
+  const handleSave = async (content: string, id: string, filename: string, resultMode: ParserMode) => {
     try {
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      const ext = mode === "structured" ? "json" : "md";
+      // Use the mode the result was parsed in, not whatever is selected now.
+      const ext = resultMode === "structured" ? "json" : "md";
       const outFilename = `parsed-${filename.replace(/\.pdf$/i, "")}-${timestamp}.${ext}`;
 
       if (activeProject) {
@@ -371,7 +372,7 @@ export function LayoutParserPanel({ apiKey, activeProject }: LayoutParserPanelPr
                   {copiedId === r.id ? "Copied!" : "Copy"}
                 </button>
                 <button
-                  onClick={() => handleSave(r.result, r.id, r.filename)}
+                  onClick={() => handleSave(r.result, r.id, r.filename, r.mode)}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg theme-hover theme-text-muted hover:theme-text transition-colors"
                 >
                   {savedId === r.id ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Download className="h-3.5 w-3.5" />}

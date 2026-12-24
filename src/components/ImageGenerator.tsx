@@ -16,6 +16,8 @@ interface ImageGeneratorProps {
   apiKey: string;
   onGenerateImage: (options: { prompt: string; apiKey: string; editImage?: string; editImageMimeType?: string; modelId?: string; searchMode?: string; imageSize?: string }) => Promise<string | undefined>;
   generatedImages: string[];
+  /** Prompt that produced each image, index-aligned with generatedImages. */
+  imagePrompts: string[];
   isLoading: boolean;
   error: string | null;
   activeProject: string | null;
@@ -32,6 +34,7 @@ export function ImageGenerator({
   apiKey,
   onGenerateImage,
   generatedImages,
+  imagePrompts,
   isLoading,
   error,
   activeProject,
@@ -45,7 +48,6 @@ export function ImageGenerator({
 }: ImageGeneratorProps) {
   const [prompt, setPrompt] = useState("");
   const [lastPrompt, setLastPrompt] = useState("");
-  const [imagePrompts, setImagePrompts] = useState<string[]>([]);
   const [sourceImage, setSourceImage] = useState<{
     data: string;
     name: string;
@@ -98,7 +100,6 @@ export function ImageGenerator({
       imageSize: imageSizes?.includes(imageSize) ? imageSize : undefined,
     });
     if (result) {
-      setImagePrompts(prev => [...prev, usedPrompt]);
       setSourceImage({
         data: result,
         name: `generated-${generatedImages.length + 1}`,
@@ -198,19 +199,15 @@ export function ImageGenerator({
   const handleRedrawWithAlt = async (index: number) => {
     const originalPrompt = imagePrompts[index];
     if (!originalPrompt || !altModelId) return;
-    const result = await onGenerateImage({
+    await onGenerateImage({
       prompt: originalPrompt,
       apiKey,
       modelId: altModelId,
     });
-    if (result) {
-      setImagePrompts(prev => [...prev, originalPrompt]);
-    }
   };
 
   const handleClear = () => {
     onClearImages();
-    setImagePrompts([]);
     setSourceImage(null);
   };
 

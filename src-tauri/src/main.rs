@@ -480,7 +480,12 @@ async fn run_vertex_setup(project_id: String, remove: bool) -> Result<String, St
     
     cmd.arg(&project_id);
     
-    let output = cmd.output().map_err(|e| format!("Failed to run script: {}", e))?;
+    let output = tauri::async_runtime::spawn_blocking(move || cmd.output())
+        .await
+        .map_err(|e| format!("Failed to run script: {}", e))?
+        .map_err(|e| format!("Failed to run script: {}", e))?;
+    // The script may have replaced or removed the key the cached token belongs to.
+    auth::clear_token_cache();
     
     let stdout = strip_ansi_codes(&String::from_utf8_lossy(&output.stdout));
     let stderr = strip_ansi_codes(&String::from_utf8_lossy(&output.stderr));
@@ -512,8 +517,23 @@ fn get_scripts_path() -> Result<String, String> {
     Ok(scripts_path.to_string_lossy().to_string())
 }
 
+// gcloud starts a Python process and may refresh over the network; run these off the
+// main thread so the window does not freeze while they work.
 #[tauri::command]
-fn check_gcloud_auth() -> Result<String, String> {
+async fn check_gcloud_auth() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(check_gcloud_auth_blocking)
+        .await
+        .map_err(|e| format!("Failed to check auth: {}", e))?
+}
+
+#[tauri::command]
+async fn open_gcloud_auth() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(open_gcloud_auth_blocking)
+        .await
+        .map_err(|e| format!("Failed to open terminal: {}", e))?
+}
+
+fn check_gcloud_auth_blocking() -> Result<String, String> {
     use std::process::Command;
     
     let gcloud_path = find_gcloud().ok_or("gcloud CLI is not installed. Please install it from https://cloud.google.com/sdk/docs/install")?;
@@ -587,8 +607,7 @@ fn find_gcloud() -> Option<String> {
     None
 }
 
-#[tauri::command]
-fn open_gcloud_auth() -> Result<(), String> {
+fn open_gcloud_auth_blocking() -> Result<(), String> {
     use std::process::Command;
     
     // Open Terminal.app with gcloud auth login command

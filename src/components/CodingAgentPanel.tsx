@@ -319,7 +319,9 @@ export function CodingAgentPanel({
                       ? String(td.input.path || ".")
                       : ""}
               </span>
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
+              {running && messages[messages.length - 1]?.id === msg.id && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
+              )}
             </button>
             {isExpanded && (
               <div className="mt-1 ml-6 p-2 rounded-lg bg-gray-50 dark:bg-gray-800/50 border theme-border">

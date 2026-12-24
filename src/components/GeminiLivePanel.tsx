@@ -471,7 +471,10 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
       setMicActive(true);
     } catch (err) {
       console.error("Mic access failed:", err);
-      setConnectionError("Microphone unavailable in this runtime or permission denied");
+      const text = "Microphone unavailable or permission denied. You can still type messages.";
+      setConnectionError(text);
+      // The error banner is hidden while connected, so say it in the transcript too.
+      setMessages((prev) => [...prev, { role: "system", text }]);
     }
   }, [micActive]);
 
@@ -487,7 +490,16 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
     setConnecting(true);
     setConnectionError(null);
 
-    await startPlaybackPipeline();
+    pendingModelTextRef.current = "";
+    try {
+      await startPlaybackPipeline();
+    } catch (err) {
+      console.error("Audio playback setup failed:", err);
+      stopPlaybackPipeline();
+      setConnecting(false);
+      setConnectionError("Could not start audio playback");
+      return;
+    }
 
     const ws = new WebSocket(`${wsUrl(activeModel.apiVersion)}?key=${apiKey}`);
     wsRef.current = ws;
@@ -500,9 +512,14 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
       );
     };
 
-    ws.onmessage = handleWsMessage;
+    // A socket that was already replaced or ended must not touch the current session.
+    ws.onmessage = (event) => {
+      if (wsRef.current === ws) handleWsMessage(event);
+    };
 
     ws.onclose = (e) => {
+      if (wsRef.current !== ws) return;
+      wsRef.current = null;
       setConnected(false);
       setConnecting(false);
       setMicActive(false);
@@ -515,6 +532,7 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
     };
 
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setConnectionError("WebSocket connection failed");
       setConnected(false);
       setConnecting(false);
@@ -543,9 +561,12 @@ export function GeminiLivePanel({ apiKey }: GeminiLivePanelProps) {
 
   const disconnect = useCallback(() => {
     stopMic();
-    wsRef.current?.close();
+    const ws = wsRef.current;
     wsRef.current = null;
+    ws?.close();
+    pendingModelTextRef.current = "";
     setConnected(false);
+    setConnecting(false);
     setMicActive(false);
     setModelThinking(false);
     stopPlaybackPipeline();
