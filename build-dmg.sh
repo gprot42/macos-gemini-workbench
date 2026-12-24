@@ -170,14 +170,14 @@ if [ "$CREATE_RELEASE" = true ]; then
 - **macOS (${ARCH})**: ${DMG_NAME}.dmg
 
 ### What's New
-- Chat: cost display corrected (it was 1000x too low); blocked, failed or cut-off replies now show an error instead of a blank answer
-- Chat: PDFs, audio and video attachments reach Gemini models; large attachments load reliably; typing while a reply loads is kept
-- Custom endpoint stays selected and has a Model name box (OpenAI-compatible servers)
-- Coding agent: Stop interrupts running commands, commands time out after 5 minutes, plan mode cannot run commands, file tools stay inside the working folder, follow-up prompts remember the previous answer
-- Font, custom colours and active project persist across restarts; Veo videos saved to a project play correctly
-- Live tab no longer drops the model transcript; Deep Research no longer blanks the window when storage is full
-- Claude Haiku 4.5 works again
-- From 0.0.24: Gemini Helium, Gemini Live 1, Gemini Transcribe 1, Nano Banana 3 with a size picker
+- Chat: a stopped reply no longer shows up later; thinking level resets when you switch to a model that does not accept it; image-only models are out of the chat model list; Cmd+W asks before closing a prompt with messages
+- Image tab: its own loading and error state; each image keeps its own prompt
+- Settings: unsaved keys survive other setting changes; the AI Studio key can be removed; the Google sign-in check no longer freezes the window
+- Live and Speech to Text: reconnecting quickly works; microphone and playback errors are shown; the last live caption is kept on Stop; recordings use the current language and mode
+- Deep Research and Veo survive brief network failures and report real errors; Knowledge Base no longer mixes up file lists between stores
+- Coding agent: the tool spinner stops when a result arrives; blocked responses are not retried unchanged
+- Saved file and project names cannot write outside their folder; replacing the Vertex key takes effect at once; all provider requests have timeouts
+- From 0.0.25: chat cost fix, attachments for Gemini, custom endpoint model name, coding agent safety fixes
 
 ### Installation
 1. Download the DMG file for your architecture
