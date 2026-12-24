@@ -23,7 +23,7 @@ interface ChatPanelProps {
   includeThoughts: boolean;
   activeProject: string | null;
   lastTokenUsage: TokenUsage | null;
-  totalTokens: { input: number; output: number };
+  totalTokens: { input: number; output: number; cost: number };
   lastRawJson: string | null;
   customUrl?: string;
   customLogin?: string;
@@ -241,13 +241,6 @@ export function ChatPanel({
     return String(n);
   };
 
-  const calculateCost = (inputTokens: number, outputTokens: number) => {
-    // models.ts stores prices per 1K tokens.
-    const inputCost = (inputTokens * model.pricing.input) / 1_000;
-    const outputCost = (outputTokens * model.pricing.output) / 1_000;
-    return inputCost + outputCost;
-  };
-
   const formatCost = (cost: number) => {
     if (cost < 0.01) return `$${cost.toFixed(4)}`;
     return `$${cost.toFixed(2)}`;
@@ -363,8 +356,8 @@ export function ChatPanel({
       {lastTokenUsage && (
         <div className="px-4 py-2 border-t theme-border theme-surface flex items-center justify-between text-xs">
           <div className="flex items-center gap-4 theme-text-muted">
-            <span>Last: {formatTokens(lastTokenUsage.inputTokens)} in / {formatTokens(lastTokenUsage.outputTokens)} out ({formatCost(calculateCost(lastTokenUsage.inputTokens, lastTokenUsage.outputTokens))})</span>
-            <span>Session: {formatTokens(totalTokens.input)} in / {formatTokens(totalTokens.output)} out ({formatCost(calculateCost(totalTokens.input, totalTokens.output))})</span>
+            <span>Last: {formatTokens(lastTokenUsage.inputTokens)} in / {formatTokens(lastTokenUsage.outputTokens)} out ({formatCost(lastTokenUsage.cost)})</span>
+            <span>Session: {formatTokens(totalTokens.input)} in / {formatTokens(totalTokens.output)} out ({formatCost(totalTokens.cost)})</span>
           </div>
           <div className="flex items-center gap-3">
             {lastRawJson && (

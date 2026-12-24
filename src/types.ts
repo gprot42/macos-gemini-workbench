@@ -106,4 +106,6 @@ export interface ResearchSession {
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
+  /** Cost in USD, priced with the model that produced the reply. */
+  cost: number;
 }

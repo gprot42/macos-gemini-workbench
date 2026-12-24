@@ -100,7 +100,7 @@ export function useChat() {
   const [imageError, setImageError] = useState<string | null>(null);
   const [lastTokenUsage, setLastTokenUsage] = useState<TokenUsage | null>(null);
   const [lastRawJson, setLastRawJson] = useState<string | null>(null);
-  const [totalTokens, setTotalTokens] = useState<{ input: number; output: number }>({ input: 0, output: 0 });
+  const [totalTokens, setTotalTokens] = useState<{ input: number; output: number; cost: number }>({ input: 0, output: 0, cost: 0 });
   // Only the newest request of each kind may update state: a stopped or superseded
   // one must not append its reply or clear the spinner of the request that replaced it.
   const chatRequestRef = useRef(0);
@@ -175,11 +175,17 @@ export function useChat() {
           : s
       ));
 
-      setLastTokenUsage({ inputTokens: response.inputTokens, outputTokens: response.outputTokens });
+      // Price the reply now, with the model that produced it (models.ts prices are per
+      // 1K tokens), so switching models later does not reprice earlier replies.
+      const cost =
+        (response.inputTokens * options.model.pricing.input +
+          response.outputTokens * options.model.pricing.output) / 1_000;
+      setLastTokenUsage({ inputTokens: response.inputTokens, outputTokens: response.outputTokens, cost });
       setLastRawJson(response.rawJson);
       setTotalTokens(prev => ({
         input: prev.input + response.inputTokens,
         output: prev.output + response.outputTokens,
+        cost: prev.cost + cost,
       }));
 
       return response.content;
